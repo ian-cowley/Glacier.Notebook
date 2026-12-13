@@ -31,7 +31,16 @@ Glacier Notebook provides a pure C# .NET 10 interactive Roslyn notebook engine a
 Glacier Notebook connects interactive users to five core Glacier suites (`Glacier.Polaris`, `Glacier.Sql`, `Glacier.Plot`, `Glacier.Graphics`, and `Glacier.DocTree`) and external Jupyter `.ipynb` tools.
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': { 'darkMode': true }}}%%
+%%{init: {'theme': 'base', 'themeVariables': {
+  'background': '#0f1014',
+  'primaryColor': '#181a20',
+  'primaryTextColor': '#e5e7eb',
+  'primaryBorderColor': '#06b6d4',
+  'lineColor': '#8b93a3',
+  'secondaryColor': '#131419',
+  'tertiaryColor': '#1e2028',
+  'fontFamily': 'Inter, Segoe UI, sans-serif'
+}}}%%
 flowchart TD
     User["Developer / Data Analyst"] -->|Edits and Runs Cells| App["Glacier.Notebook.App\n(Photino.Blazor Desktop IDE)"]
     App -->|Dispatches Cell Execution| Core["Glacier.Notebook.Core\n(Roslyn Kernel + Formatters)"]
@@ -41,14 +50,14 @@ flowchart TD
     Core -->|AST Markdown| DocTree["Glacier.DocTree"]
     Core -->|Reads / Writes .glnb and .ipynb| Storage["Local Disk Storage"]
 
-    style User fill:#30363d,stroke:#8b949e,stroke-width:2px,color:#ffffff
-    style App fill:#1f6feb,stroke:#58a6ff,stroke-width:2px,color:#ffffff
-    style Core fill:#1f6feb,stroke:#58a6ff,stroke-width:2px,color:#ffffff
-    style Polaris fill:#238636,stroke:#3fb950,stroke-width:2px,color:#ffffff
-    style Sql fill:#238636,stroke:#3fb950,stroke-width:2px,color:#ffffff
-    style Plot fill:#8957e5,stroke:#bc8cff,stroke-width:2px,color:#ffffff
-    style DocTree fill:#238636,stroke:#3fb950,stroke-width:2px,color:#ffffff
-    style Storage fill:#238636,stroke:#3fb950,stroke-width:2px,color:#ffffff
+    style User fill:#131419,stroke:#8b93a3,stroke-width:2px,color:#e5e7eb
+    style App fill:#181a20,stroke:#06b6d4,stroke-width:2px,color:#e5e7eb
+    style Core fill:#181a20,stroke:#06b6d4,stroke-width:2px,color:#e5e7eb
+    style Polaris fill:#1e2028,stroke:#22d3ee,stroke-width:2px,color:#e5e7eb
+    style Sql fill:#1e2028,stroke:#22d3ee,stroke-width:2px,color:#e5e7eb
+    style Plot fill:#181a20,stroke:#f59e0b,stroke-width:2px,color:#e5e7eb
+    style DocTree fill:#1e2028,stroke:#22d3ee,stroke-width:2px,color:#e5e7eb
+    style Storage fill:#131419,stroke:#8b93a3,stroke-width:2px,color:#e5e7eb
 ```
 
 ## 4. Solution Strategy
@@ -61,7 +70,16 @@ flowchart TD
 ## 5. Building Block View
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': { 'darkMode': true }}}%%
+%%{init: {'theme': 'base', 'themeVariables': {
+  'background': '#0f1014',
+  'primaryColor': '#181a20',
+  'primaryTextColor': '#e5e7eb',
+  'primaryBorderColor': '#06b6d4',
+  'lineColor': '#8b93a3',
+  'secondaryColor': '#131419',
+  'tertiaryColor': '#1e2028',
+  'fontFamily': 'Inter, Segoe UI, sans-serif'
+}}}%%
 flowchart TD
     subgraph CoreContainer["Glacier.Notebook.Core (Level 2 Container)"]
         Kernel["RoslynNotebookKernel\n(C# Compilation Chain)"]
@@ -79,16 +97,25 @@ flowchart TD
     Kernel -->|Delegates SQL| SqlExec
     Kernel -->|Delegates Markdown| MdRender
 
-    style Kernel fill:#1f6feb,stroke:#58a6ff,stroke-width:2px,color:#ffffff
-    style Session fill:#238636,stroke:#3fb950,stroke-width:2px,color:#ffffff
-    style SqlExec fill:#1f6feb,stroke:#58a6ff,stroke-width:2px,color:#ffffff
-    style MdRender fill:#1f6feb,stroke:#58a6ff,stroke-width:2px,color:#ffffff
-    style Formatter fill:#8957e5,stroke:#bc8cff,stroke-width:2px,color:#ffffff
-    style Serializer fill:#238636,stroke:#3fb950,stroke-width:2px,color:#ffffff
+    style Kernel fill:#181a20,stroke:#06b6d4,stroke-width:2px,color:#e5e7eb
+    style Session fill:#1e2028,stroke:#22d3ee,stroke-width:2px,color:#e5e7eb
+    style SqlExec fill:#181a20,stroke:#06b6d4,stroke-width:2px,color:#e5e7eb
+    style MdRender fill:#181a20,stroke:#06b6d4,stroke-width:2px,color:#e5e7eb
+    style Formatter fill:#181a20,stroke:#f59e0b,stroke-width:2px,color:#e5e7eb
+    style Serializer fill:#131419,stroke:#8b93a3,stroke-width:2px,color:#e5e7eb
 ```
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': { 'darkMode': true }}}%%
+%%{init: {'theme': 'base', 'themeVariables': {
+  'background': '#0f1014',
+  'primaryColor': '#181a20',
+  'primaryTextColor': '#e5e7eb',
+  'primaryBorderColor': '#06b6d4',
+  'lineColor': '#8b93a3',
+  'secondaryColor': '#131419',
+  'tertiaryColor': '#1e2028',
+  'fontFamily': 'Inter, Segoe UI, sans-serif'
+}}}%%
 flowchart LR
     subgraph KernelInternals["RoslynNotebookKernel Internals (Level 3 Component)"]
         Parse["CSharpSyntaxTree.ParseText"]
@@ -100,17 +127,26 @@ flowchart LR
 
     Parse --> Compile --> Emit --> Load --> Reflect
 
-    style Parse fill:#1f6feb,stroke:#58a6ff,color:#ffffff
-    style Compile fill:#1f6feb,stroke:#58a6ff,color:#ffffff
-    style Emit fill:#238636,stroke:#3fb950,color:#ffffff
-    style Load fill:#8957e5,stroke:#bc8cff,color:#ffffff
-    style Reflect fill:#238636,stroke:#3fb950,color:#ffffff
+    style Parse fill:#181a20,stroke:#06b6d4,color:#e5e7eb
+    style Compile fill:#181a20,stroke:#06b6d4,color:#e5e7eb
+    style Emit fill:#1e2028,stroke:#22d3ee,color:#e5e7eb
+    style Load fill:#181a20,stroke:#f59e0b,color:#e5e7eb
+    style Reflect fill:#1e2028,stroke:#22d3ee,color:#e5e7eb
 ```
 
 ## 6. Runtime View
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': { 'darkMode': true }}}%%
+%%{init: {'theme': 'base', 'themeVariables': {
+  'background': '#0f1014',
+  'primaryColor': '#181a20',
+  'primaryTextColor': '#e5e7eb',
+  'primaryBorderColor': '#06b6d4',
+  'lineColor': '#8b93a3',
+  'secondaryColor': '#131419',
+  'tertiaryColor': '#1e2028',
+  'fontFamily': 'Inter, Segoe UI, sans-serif'
+}}}%%
 sequenceDiagram
     participant UI as NotebookMain.razor
     participant WS as NotebookWorkspaceService
@@ -151,7 +187,16 @@ sequenceDiagram
 - **Level 4 Data Contract Layout:**
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': { 'darkMode': true }}}%%
+%%{init: {'theme': 'base', 'themeVariables': {
+  'background': '#0f1014',
+  'primaryColor': '#181a20',
+  'primaryTextColor': '#e5e7eb',
+  'primaryBorderColor': '#06b6d4',
+  'lineColor': '#8b93a3',
+  'secondaryColor': '#131419',
+  'tertiaryColor': '#1e2028',
+  'fontFamily': 'Inter, Segoe UI, sans-serif'
+}}}%%
 classDiagram
     direction TB
     class CellExecutionResult {

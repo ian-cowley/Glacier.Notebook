@@ -13,7 +13,7 @@ This tutorial walks through creating, running, and exporting your first Glacier 
 2. Run the desktop application:
 
 ```powershell
-dotnet run --project Glacier.Notebook/src/Glacier.Notebook.App/Glacier.Notebook.App.csproj -c Release
+dotnet run --project src/Glacier.Notebook.App/Glacier.Notebook.App.csproj -c Release
 ```
 
 The window opens with the **01. Quickstart: C# Cells & Variables** starter notebook loaded.

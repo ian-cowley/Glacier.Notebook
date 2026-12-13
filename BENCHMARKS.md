@@ -22,11 +22,11 @@ All measurements below were captured on Windows 11 x64 (.NET 10.0.16 Release con
 Run the quick telemetry harness or the full `BenchmarkDotNet` suite in Release mode:
 
 ```powershell
-dotnet run --project Glacier.Notebook/benchmarks/Glacier.Notebook.Benchmarks/Glacier.Notebook.Benchmarks.csproj -c Release -- --quick
+dotnet run --project benchmarks/Glacier.Notebook.Benchmarks/Glacier.Notebook.Benchmarks.csproj -c Release -- --quick
 ```
 
 To execute full `BenchmarkDotNet` statistical trials:
 
 ```powershell
-dotnet run --project Glacier.Notebook/benchmarks/Glacier.Notebook.Benchmarks/Glacier.Notebook.Benchmarks.csproj -c Release -- --filter *
+dotnet run --project benchmarks/Glacier.Notebook.Benchmarks/Glacier.Notebook.Benchmarks.csproj -c Release -- --filter *
 ```
