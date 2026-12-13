@@ -8,12 +8,21 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591;CS8981</NoWarn>
+    <PackageId>Glacier.Notebook.Core</PackageId>
     <Version>1.0.0</Version>
     <Authors>Ian Cowley</Authors>
     <Company>Glacier Software</Company>
     <Description>Pure C# .NET 10 Roslyn interactive notebook engine with persistent multi-cell state, native SQL execution via Glacier.Sql, DocTree Markdown rendering, Polaris/Plot/Graphics MIME formatting, and Jupyter .ipynb/.glnb serialization.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/ian-cowley/Glacier.Notebook</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ian-cowley/Glacier.Notebook</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Condition="Exists('..\..\README.md')" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Glacier.Notebook.Tests" />

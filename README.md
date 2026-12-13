@@ -2,7 +2,8 @@
 
 # Glacier Notebook
 
-[![CI](https://github.com/ian-cowley/Glacier.Notebook/actions/workflows/ci.yml/badge.svg)](https://github.com/ian-cowley/Glacier.Notebook/actions/workflows/ci.yml)
+[![NuGet CI](https://github.com/ian-cowley/Glacier.Notebook/actions/workflows/publish-nuget.yml/badge.svg)](https://github.com/ian-cowley/Glacier.Notebook/actions/workflows/publish-nuget.yml)
+[![NuGet Version](https://img.shields.io/nuget/v/Glacier.Notebook.Core.svg)](https://www.nuget.org/packages/Glacier.Notebook.Core/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0891b2.svg)](LICENSE)
 [![.NET 10+](https://img.shields.io/badge/.NET-10%2B-512bd4.svg)](https://dotnet.microsoft.com/)
 
