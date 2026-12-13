@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>1.0.0</Version>
+    <ApplicationTitle>Glacier Notebook</ApplicationTitle>
+    <ApplicationIcon>wwwroot\app.ico</ApplicationIcon>
+    <Authors>Ian Cowley</Authors>
+    <Company>Glacier Software</Company>
+    <Description>Pure C# .NET 10 Photino.Blazor interactive notebook IDE powered by Roslyn, Glacier.Polaris, Glacier.Plot, Glacier.Graphics, Glacier.DocTree, and Glacier.Sql.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Glacier.Notebook.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Photino.Blazor" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Glacier.Notebook.Core\Glacier.Notebook.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Update="wwwroot\**">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

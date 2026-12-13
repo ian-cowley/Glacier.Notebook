@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/Glacier.Notebook.Core/Glacier.Notebook.Core.csproj" />
+  <Project Path="src/Glacier.Notebook.App/Glacier.Notebook.App.csproj" />
+  <Project Path="tests/Glacier.Notebook.Tests/Glacier.Notebook.Tests.csproj" />
+  <Project Path="benchmarks/Glacier.Notebook.Benchmarks/Glacier.Notebook.Benchmarks.csproj" />
+</Solution>

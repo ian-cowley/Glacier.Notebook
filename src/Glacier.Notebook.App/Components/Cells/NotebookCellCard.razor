@@ -1,0 +1,251 @@
+@using System.Globalization
+@using Glacier.Notebook.Core.Models
+@namespace Glacier.Notebook.App.Components.Cells
+
+<article id="cell-@Cell.Id"
+         class="gn-cell @(IsActive ? "active" : "") @(Cell.IsRunning ? "running" : "")"
+         data-testid="notebook-cell-@Cell.Id"
+         data-cell-kind="@Cell.Kind.ToString().ToLowerInvariant()"
+         @onclick="() => OnSelect.InvokeAsync(Cell.Id)">
+    <div class="gn-cell-gutter">
+        <button type="button"
+                class="gn-exec-badge @(Cell.IsRunning ? "running" : "")"
+                data-testid="cell-run-btn-@Cell.Id"
+                title="Run cell (Shift+Enter)"
+                aria-label="Run cell"
+                @onclick:stopPropagation="true"
+                @onclick="() => OnRun.InvokeAsync(Cell.Id)">
+            @if (Cell.IsRunning)
+            {
+                <span>[*]</span>
+            }
+            else if (Cell.ExecutionCount.HasValue)
+            {
+                <span>[@Cell.ExecutionCount.Value]</span>
+            }
+            else
+            {
+                <span>[ ]</span>
+            }
+        </button>
+    </div>
+
+    <div class="gn-cell-main">
+        <div class="gn-cell-toolbar">
+            <div class="gn-cell-kind-group">
+                <select class="gn-kind-select"
+                        data-testid="cell-kind-select-@Cell.Id"
+                        aria-label="Cell language"
+                        title="Switch cell language (C#, SQL, or Markdown)"
+                        value="@Cell.Kind"
+                        @onchange="HandleKindChanged"
+                        @onclick:stopPropagation="true">
+                    <option value="@CellKind.CSharp">C#</option>
+                    <option value="@CellKind.Sql">SQL</option>
+                    <option value="@CellKind.Markdown">Markdown</option>
+                </select>
+
+                @if (Cell.LastResult is not null)
+                {
+                    <span class="gn-telemetry-pill @(Cell.LastResult.Success ? "ok" : "err")"
+                          data-testid="cell-telemetry-@Cell.Id">
+                        @(Cell.LastResult.Success ? "OK" : "ERR") · @Cell.LastResult.ElapsedMs.ToString("F2", CultureInfo.InvariantCulture) ms · @FormatBytes(Cell.LastResult.AllocatedBytes)
+                    </span>
+                }
+            </div>
+
+            <div class="gn-cell-actions">
+                <button type="button"
+                        class="gn-icon-btn"
+                        data-testid="cell-up-btn-@Cell.Id"
+                        title="Move cell up (Alt+Up)"
+                        aria-label="Move cell up"
+                        disabled="@IsFirst"
+                        @onclick:stopPropagation="true"
+                        @onclick="() => OnMoveUp.InvokeAsync(Cell.Id)">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M8 12V4M4.5 7.5L8 4l3.5 3.5" />
+                    </svg>
+                </button>
+                <button type="button"
+                        class="gn-icon-btn"
+                        data-testid="cell-down-btn-@Cell.Id"
+                        title="Move cell down (Alt+Down)"
+                        aria-label="Move cell down"
+                        disabled="@IsLast"
+                        @onclick:stopPropagation="true"
+                        @onclick="() => OnMoveDown.InvokeAsync(Cell.Id)">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M8 4v8M4.5 8.5L8 12l3.5-3.5" />
+                    </svg>
+                </button>
+                <button type="button"
+                        class="gn-icon-btn"
+                        data-testid="cell-add-below-btn-@Cell.Id"
+                        title="Add C# cell below"
+                        aria-label="Add cell below"
+                        @onclick:stopPropagation="true"
+                        @onclick="() => OnAddBelow.InvokeAsync(Cell.Id)">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                        <path d="M8 3v10M3 8h10" />
+                    </svg>
+                </button>
+                @if (Cell.LastResult is not null)
+                {
+                    <button type="button"
+                            class="gn-icon-btn"
+                            data-testid="cell-clear-btn-@Cell.Id"
+                            title="Clear cell output"
+                            aria-label="Clear cell output"
+                            @onclick:stopPropagation="true"
+                            @onclick="() => OnClearOutput.InvokeAsync(Cell.Id)">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                            <path d="M3 13h10M4.5 10l6-6 2.5 2.5-6 6H4.5V10z" />
+                        </svg>
+                    </button>
+                }
+                <button type="button"
+                        class="gn-icon-btn danger"
+                        data-testid="cell-delete-btn-@Cell.Id"
+                        title="Delete cell"
+                        aria-label="Delete cell"
+                        @onclick:stopPropagation="true"
+                        @onclick="() => OnDelete.InvokeAsync(Cell.Id)">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                        <path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 4.5l.5 8.5h5l.5-8.5" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <textarea class="gn-cell-editor"
+                  data-testid="cell-editor-@Cell.Id"
+                  spellcheck="false"
+                  rows="@EstimateRows(Cell.Source)"
+                  placeholder="@GetPlaceholder(Cell.Kind)"
+                  value="@Cell.Source"
+                  @oninput="HandleSourceInput"
+                  @onfocus="() => OnSelect.InvokeAsync(Cell.Id)"></textarea>
+
+        @if (Cell.LastResult is not null)
+        {
+            <div class="gn-cell-output" data-testid="cell-output-@Cell.Id">
+                @if (!string.IsNullOrEmpty(Cell.LastResult.StdOut))
+                {
+                    <pre class="gn-stdout" data-testid="cell-stdout-@Cell.Id">@Cell.LastResult.StdOut</pre>
+                }
+
+                @if (Cell.LastResult.Diagnostics.Count > 0)
+                {
+                    <div class="gn-diag-list" data-testid="cell-diagnostics-@Cell.Id">
+                        @foreach (var diag in Cell.LastResult.Diagnostics)
+                        {
+                            <div class="gn-diag-item @(diag.Severity.Equals("Error", StringComparison.OrdinalIgnoreCase) ? "error" : "warn")">
+                                <span class="gn-diag-loc">L@(diag.StartLine):C@(diag.StartColumn)</span>
+                                <span class="gn-diag-id">@diag.Id</span>
+                                <span>@diag.Message</span>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @foreach (var output in Cell.LastResult.Outputs)
+                {
+                    <div class="gn-mime-block" data-mime="@output.MimeType">
+                        @if (output.MimeType == NotebookMimeTypes.ImagePngBase64)
+                        {
+                            <div class="gn-plot-frame">
+                                @if (!string.IsNullOrWhiteSpace(output.Title))
+                                {
+                                    <div class="gn-output-title">@output.Title</div>
+                                }
+                                <img class="gn-png-img" src="data:image/png;base64,@output.Content" alt="@(output.Title ?? "Notebook raster image")" />
+                            </div>
+                        }
+                        else if (output.MimeType == NotebookMimeTypes.ImageSvg)
+                        {
+                            <div class="gn-plot-frame">
+                                @if (!string.IsNullOrWhiteSpace(output.Title))
+                                {
+                                    <div class="gn-output-title">@output.Title</div>
+                                }
+                                <div class="gn-svg-wrap">@((MarkupString)output.Content)</div>
+                            </div>
+                        }
+                        else if (output.MimeType == NotebookMimeTypes.TextHtml)
+                        {
+                            <div class="gn-html-wrap">@((MarkupString)output.Content)</div>
+                        }
+                        else
+                        {
+                            <pre class="gn-plain-out">@output.Content</pre>
+                        }
+                    </div>
+                }
+
+                @if (!Cell.LastResult.Success && !string.IsNullOrWhiteSpace(Cell.LastResult.ErrorMessage) && Cell.LastResult.Outputs.Count == 0 && Cell.LastResult.Diagnostics.Count == 0)
+                {
+                    <div class="gn-err-card">
+                        <div class="gn-err-title">@Cell.LastResult.ErrorMessage</div>
+                        @if (!string.IsNullOrWhiteSpace(Cell.LastResult.StackTrace))
+                        {
+                            <pre class="gn-err-stack">@Cell.LastResult.StackTrace</pre>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public NotebookCell Cell { get; set; } = default!;
+    [Parameter] public bool IsActive { get; set; }
+    [Parameter] public bool IsFirst { get; set; }
+    [Parameter] public bool IsLast { get; set; }
+
+    [Parameter] public EventCallback<string> OnSelect { get; set; }
+    [Parameter] public EventCallback<string> OnRun { get; set; }
+    [Parameter] public EventCallback<(string CellId, string Source)> OnSourceChanged { get; set; }
+    [Parameter] public EventCallback<(string CellId, CellKind Kind)> OnKindChanged { get; set; }
+    [Parameter] public EventCallback<string> OnMoveUp { get; set; }
+    [Parameter] public EventCallback<string> OnMoveDown { get; set; }
+    [Parameter] public EventCallback<string> OnAddBelow { get; set; }
+    [Parameter] public EventCallback<string> OnClearOutput { get; set; }
+    [Parameter] public EventCallback<string> OnDelete { get; set; }
+
+    private Task HandleSourceInput(ChangeEventArgs e)
+        => OnSourceChanged.InvokeAsync((Cell.Id, e.Value?.ToString() ?? string.Empty));
+
+    private Task HandleKindChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<CellKind>(e.Value?.ToString(), out var kind))
+            return OnKindChanged.InvokeAsync((Cell.Id, kind));
+        return Task.CompletedTask;
+    }
+
+    private static int EstimateRows(string source)
+    {
+        if (string.IsNullOrEmpty(source)) return 3;
+        int lines = 1;
+        foreach (char c in source)
+        {
+            if (c == '\n') lines++;
+        }
+        return Math.Clamp(lines + 1, 3, 24);
+    }
+
+    private static string GetPlaceholder(CellKind kind) => kind switch
+    {
+        CellKind.Sql => "-- Write SQL query against any Polaris DataFrame in session...",
+        CellKind.Markdown => "# Write Markdown notes rendered via Glacier.DocTree...",
+        _ => "// Write .NET 10 C# statements or expressions (Shift+Enter to run)..."
+    };
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{(bytes / 1024.0):F1} KB";
+        return $"{(bytes / (1024.0 * 1024.0)):F2} MB";
+    }
+}

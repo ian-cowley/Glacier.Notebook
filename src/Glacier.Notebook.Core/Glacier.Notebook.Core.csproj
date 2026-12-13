@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS8981</NoWarn>
+    <Version>1.0.0</Version>
+    <Authors>Ian Cowley</Authors>
+    <Company>Glacier Software</Company>
+    <Description>Pure C# .NET 10 Roslyn interactive notebook engine with persistent multi-cell state, native SQL execution via Glacier.Sql, DocTree Markdown rendering, Polaris/Plot/Graphics MIME formatting, and Jupyter .ipynb/.glnb serialization.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Glacier.Notebook.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../Glacier.Polaris/src/Glacier.Polaris/Glacier.Polaris.csproj" Condition="Exists('../../../Glacier.Polaris/src/Glacier.Polaris/Glacier.Polaris.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
+    <PackageReference Include="Glacier.Polaris" Condition="!Exists('../../../Glacier.Polaris/src/Glacier.Polaris/Glacier.Polaris.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
+
+    <ProjectReference Include="../../../Glacier.Plot/src/Glacier.Plot/Glacier.Plot.csproj" Condition="Exists('../../../Glacier.Plot/src/Glacier.Plot/Glacier.Plot.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
+    <PackageReference Include="Glacier.Plot" Condition="!Exists('../../../Glacier.Plot/src/Glacier.Plot/Glacier.Plot.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
+
+    <ProjectReference Include="../../../Glacier.Graphics/src/Glacier.Graphics/Glacier.Graphics.csproj" Condition="Exists('../../../Glacier.Graphics/src/Glacier.Graphics/Glacier.Graphics.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
+    <PackageReference Include="Glacier.Graphics" Condition="!Exists('../../../Glacier.Graphics/src/Glacier.Graphics/Glacier.Graphics.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
+
+    <ProjectReference Include="../../../Glacier.DocTree/src/Glacier.DocTree/Glacier.DocTree.csproj" Condition="Exists('../../../Glacier.DocTree/src/Glacier.DocTree/Glacier.DocTree.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
+    <PackageReference Include="Glacier.DocTree" Condition="!Exists('../../../Glacier.DocTree/src/Glacier.DocTree/Glacier.DocTree.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
+
+    <ProjectReference Include="../../../Glacier.Sql/src/Glacier.Sql/Glacier.Sql.csproj" Condition="Exists('../../../Glacier.Sql/src/Glacier.Sql/Glacier.Sql.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
+    <PackageReference Include="Glacier.Sql" Condition="!Exists('../../../Glacier.Sql/src/Glacier.Sql/Glacier.Sql.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
+
+    <ProjectReference Include="../../../Glacier.Sci/src/Glacier.Sci/Glacier.Sci.csproj" Condition="Exists('../../../Glacier.Sci/src/Glacier.Sci/Glacier.Sci.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
+    <PackageReference Include="Glacier.Sci" Condition="!Exists('../../../Glacier.Sci/src/Glacier.Sci/Glacier.Sci.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
+
+    <ProjectReference Include="../../../Glacier.Vision/src/Glacier.Vision/Glacier.Vision.csproj" Condition="Exists('../../../Glacier.Vision/src/Glacier.Vision/Glacier.Vision.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
+    <PackageReference Include="Glacier.Vision" Condition="!Exists('../../../Glacier.Vision/src/Glacier.Vision/Glacier.Vision.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
+
+    <ProjectReference Include="../../../Glacier.Scrape/src/Glacier.Scrape/Glacier.Scrape.csproj" Condition="Exists('../../../Glacier.Scrape/src/Glacier.Scrape/Glacier.Scrape.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
+    <PackageReference Include="Glacier.Scrape" Condition="!Exists('../../../Glacier.Scrape/src/Glacier.Scrape/Glacier.Scrape.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
+  </ItemGroup>
+
+</Project>

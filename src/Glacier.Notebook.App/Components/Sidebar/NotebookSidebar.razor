@@ -1,0 +1,107 @@
+@using Glacier.Notebook.App.Services
+@using Glacier.Notebook.App.Components.Shared
+@using Glacier.Notebook.Core.Models
+@using Glacier.Notebook.Core.Templates
+@namespace Glacier.Notebook.App.Components.Sidebar
+
+<aside class="gn-sidebar" aria-label="Notebook Explorer and Variable Inspector">
+    <div class="gn-sidebar-header">
+        <div class="gn-brand-row">
+            <div class="gn-brand-mark">
+                <GlacierBrandMark SizePx="18" Decorative="true" />
+            </div>
+            <div class="gn-brand-text">
+                <span class="gn-brand-name">Glacier Notebook</span>
+                <span class="gn-brand-sub">.NET 10 Roslyn IDE</span>
+            </div>
+        </div>
+        <button type="button"
+                class="gn-icon-btn"
+                data-testid="new-notebook-btn"
+                title="Create new empty notebook"
+                aria-label="Create new empty notebook"
+                @onclick="OnCreateNotebook">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                <path d="M8 3v10M3 8h10" />
+            </svg>
+        </button>
+    </div>
+
+    <div class="gn-sidebar-scroll">
+        <section class="gn-side-section">
+            <div class="gn-side-title">Notebook Explorer</div>
+            <div class="gn-explorer-list" data-testid="notebook-explorer-list">
+                @foreach (var doc in OpenNotebooks)
+                {
+                    bool isActive = string.Equals(doc.Id, ActiveNotebook.Id, StringComparison.Ordinal);
+                    <button type="button"
+                            class="gn-explorer-item @(isActive ? "active" : "")"
+                            data-testid="explorer-nb-@doc.Id"
+                            title="@doc.Title (@doc.Cells.Count cells)"
+                            @onclick="() => OnSelectNotebook.InvokeAsync(doc.Id)">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                            <rect x="3" y="2" width="10" height="12" rx="1.5" />
+                            <path d="M6 5.5h4M6 8.5h4M6 11.5h2.5" stroke-linecap="round" />
+                        </svg>
+                        <span class="gn-truncate">@doc.Title</span>
+                        <span class="gn-badge-count">@doc.Cells.Count</span>
+                    </button>
+                }
+            </div>
+        </section>
+
+        <section class="gn-side-section">
+            <div class="gn-side-title">Starter Templates</div>
+            <div class="gn-starter-list" data-testid="starter-templates-list">
+                @foreach (var tpl in StarterNotebooks.All)
+                {
+                    <button type="button"
+                            class="gn-starter-item"
+                            data-testid="starter-@tpl.Id"
+                            title="@tpl.Description"
+                            @onclick="() => OnLoadStarter.InvokeAsync(tpl.Id)">
+                        <span class="gn-starter-title">@tpl.Title</span>
+                        <span class="gn-starter-desc">@tpl.Description</span>
+                    </button>
+                }
+            </div>
+        </section>
+
+        <section class="gn-side-section">
+            <div class="gn-side-title-row">
+                <span class="gn-side-title">Variable Inspector</span>
+                <span class="gn-badge-count" data-testid="variable-count-badge">@Variables.Count</span>
+            </div>
+            @if (Variables.Count == 0)
+            {
+                <div class="gn-side-empty" data-testid="variable-inspector-empty">
+                    Run a C# cell to inspect live variables and DataFrames.
+                </div>
+            }
+            else
+            {
+                <div class="gn-var-list" data-testid="variable-inspector-list">
+                    @foreach (var v in Variables)
+                    {
+                        <div class="gn-var-row" data-testid="var-item-@v.Name" title="@v.Name : @v.TypeName = @v.Preview">
+                            <div class="gn-var-top">
+                                <span class="gn-var-name">@v.Name</span>
+                                <span class="gn-var-type @(v.IsDataFrame ? "df" : "")">@v.TypeName</span>
+                            </div>
+                            <div class="gn-var-val">@v.Preview</div>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<NotebookDocument> OpenNotebooks { get; set; } = Array.Empty<NotebookDocument>();
+    [Parameter, EditorRequired] public NotebookDocument ActiveNotebook { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<VariableSnapshot> Variables { get; set; } = Array.Empty<VariableSnapshot>();
+    [Parameter] public EventCallback OnCreateNotebook { get; set; }
+    [Parameter] public EventCallback<string> OnSelectNotebook { get; set; }
+    [Parameter] public EventCallback<string> OnLoadStarter { get; set; }
+}

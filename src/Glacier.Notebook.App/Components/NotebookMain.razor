@@ -1,0 +1,368 @@
+@using System.IO
+@using Microsoft.AspNetCore.Components.Forms
+@using Glacier.Notebook.App.Services
+@using Glacier.Notebook.App.Components.Cells
+@using Glacier.Notebook.App.Components.Shared
+@using Glacier.Notebook.App.Components.Sidebar
+@using Glacier.Notebook.Core.Models
+@namespace Glacier.Notebook.App.Components
+@inject NotebookWorkspaceService Workspace
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Glacier Notebook</PageTitle>
+
+<div class="gn-shell" data-theme="@Workspace.Theme" data-testid="notebook-shell">
+    <NotebookSidebar OpenNotebooks="@Workspace.OpenNotebooks"
+                     ActiveNotebook="@Workspace.ActiveNotebook"
+                     Variables="@Workspace.Variables"
+                     OnCreateNotebook="() => Workspace.CreateEmptyNotebook()"
+                     OnSelectNotebook="Workspace.SelectNotebook"
+                     OnLoadStarter="Workspace.LoadStarterNotebook" />
+
+    <div class="gn-workspace">
+        <header class="gn-toolbar" role="toolbar" aria-label="Notebook Toolbar">
+            <div class="gn-toolbar-left">
+                <input type="text"
+                       class="gn-title-input"
+                       data-testid="notebook-title-input"
+                       aria-label="Notebook title"
+                       title="Rename active notebook"
+                       value="@Workspace.ActiveNotebook.Title"
+                       @onchange="HandleTitleChanged" />
+            </div>
+
+            <div class="gn-toolbar-actions">
+                <button type="button"
+                        class="gn-btn gn-btn-accent"
+                        data-testid="toolbar-run-cell"
+                        title="Run active cell (Shift+Enter)"
+                        disabled="@(Workspace.ActiveCell is null)"
+                        @onclick="RunActiveCellAsync">
+                    Run Cell
+                </button>
+                <button type="button"
+                        class="gn-btn"
+                        data-testid="toolbar-run-all"
+                        title="Run all cells in notebook"
+                        disabled="@Workspace.IsExecutingAll"
+                        @onclick="() => Workspace.RunAllCellsAsync()">
+                    Run All
+                </button>
+                <button type="button"
+                        class="gn-btn"
+                        data-testid="toolbar-interrupt"
+                        title="Interrupt running cell"
+                        @onclick="Workspace.InterruptExecution">
+                    Interrupt
+                </button>
+                <button type="button"
+                        class="gn-btn"
+                        data-testid="toolbar-restart"
+                        title="Restart Roslyn kernel and unload collectible assemblies"
+                        @onclick="() => Workspace.RestartKernelAsync()">
+                    Restart Kernel
+                </button>
+
+                <span class="gn-divider" aria-hidden="true"></span>
+
+                <button type="button"
+                        class="gn-btn"
+                        data-testid="toolbar-add-csharp"
+                        title="Add C# cell below"
+                        @onclick="() => Workspace.AddCell(CellKind.CSharp)">
+                    + C#
+                </button>
+                <button type="button"
+                        class="gn-btn"
+                        data-testid="toolbar-add-sql"
+                        title="Add SQL cell below"
+                        @onclick="() => Workspace.AddCell(CellKind.Sql)">
+                    + SQL
+                </button>
+                <button type="button"
+                        class="gn-btn"
+                        data-testid="toolbar-add-markdown"
+                        title="Add Markdown cell below"
+                        @onclick="() => Workspace.AddCell(CellKind.Markdown)">
+                    + Markdown
+                </button>
+
+                <span class="gn-divider" aria-hidden="true"></span>
+
+                <label class="gn-btn gn-import-label"
+                       data-testid="toolbar-import"
+                       title="Import .ipynb or .glnb notebook file">
+                    Import
+                    <InputFile id="gnImportInput"
+                               OnChange="HandleImportFileAsync"
+                               accept=".ipynb,.glnb,.json"
+                               style="display:none" />
+                </label>
+                <button type="button"
+                        class="gn-btn"
+                        data-testid="toolbar-export-glnb"
+                        title="Export native .glnb notebook JSON"
+                        @onclick="ExportGlnbAsync">
+                    Export .glnb
+                </button>
+                <button type="button"
+                        class="gn-btn"
+                        data-testid="toolbar-export-ipynb"
+                        title="Export Jupyter .ipynb (nbformat 4.5)"
+                        @onclick="ExportIpynbAsync">
+                    Export .ipynb
+                </button>
+
+                <span class="gn-divider" aria-hidden="true"></span>
+
+                <div class="gn-swatch-row" role="group" aria-label="Accent color presets">
+                    @foreach (var preset in NotebookThemeService.Presets)
+                    {
+                        bool selected = string.Equals(Workspace.AccentPresetId, preset.Id, StringComparison.OrdinalIgnoreCase);
+                        <button type="button"
+                                class="gn-swatch @(selected ? "selected" : "")"
+                                data-testid="accent-swatch-@preset.Id"
+                                title="Accent: @preset.DisplayName"
+                                aria-label="Accent preset @preset.DisplayName"
+                                style="background-color: @preset.SwatchHex"
+                                @onclick="() => SelectAccentPresetAsync(preset.Id)">
+                        </button>
+                    }
+                </div>
+
+                <button type="button"
+                        class="gn-btn"
+                        data-testid="toolbar-theme-toggle"
+                        title="Toggle Dark / Light theme"
+                        aria-label="Toggle Dark or Light theme"
+                        @onclick="ToggleThemeAsync">
+                    @(Workspace.Theme == "dark" ? "Light" : "Dark")
+                </button>
+
+                <button type="button"
+                        class="gn-btn gn-help-btn"
+                        data-testid="toolbar-help-btn"
+                        title="Open Help & API Reference (? or F1)"
+                        aria-label="Open Help Drawer"
+                        @onclick="Workspace.OpenHelpDrawer">
+                    ?
+                </button>
+            </div>
+        </header>
+
+        <main class="gn-canvas" data-testid="notebook-canvas">
+            @if (Workspace.ActiveNotebook.Cells.Count == 0)
+            {
+                <section class="gn-onboarding-card" data-testid="onboarding-empty-state">
+                    <GlacierBrandMark SizePx="42" AriaLabel="Glacier Notebook" />
+                    <h2>Empty Notebook Ready</h2>
+                    <p>Start authoring interactive .NET 10 C#, Glacier.Sql, or DocTree Markdown cells, or load a runnable starter notebook.</p>
+                    <div class="gn-onboarding-actions">
+                        <button type="button"
+                                class="gn-btn gn-btn-accent"
+                                data-testid="onboarding-add-csharp"
+                                @onclick="() => Workspace.AddCell(CellKind.CSharp)">
+                            Add C# Cell
+                        </button>
+                        <button type="button"
+                                class="gn-btn"
+                                data-testid="onboarding-load-quickstart"
+                                @onclick='() => Workspace.LoadStarterNotebook("01-quickstart")'>
+                            Open Quickstart
+                        </button>
+                        <button type="button"
+                                class="gn-btn"
+                                data-testid="onboarding-open-help"
+                                @onclick="Workspace.OpenHelpDrawer">
+                            Open Help Tour
+                        </button>
+                    </div>
+                </section>
+            }
+            else
+            {
+                <div class="gn-cell-list">
+                    @for (int i = 0; i < Workspace.ActiveNotebook.Cells.Count; i++)
+                    {
+                        var cell = Workspace.ActiveNotebook.Cells[i];
+                        bool isActive = string.Equals(cell.Id, Workspace.ActiveCellId, StringComparison.Ordinal);
+                        <NotebookCellCard @key="cell.Id"
+                                          Cell="@cell"
+                                          IsActive="@isActive"
+                                          IsFirst="@(i == 0)"
+                                          IsLast="@(i == Workspace.ActiveNotebook.Cells.Count - 1)"
+                                          OnSelect="Workspace.SelectCell"
+                                          OnRun="id => Workspace.RunCellAsync(id)"
+                                          OnSourceChanged="e => Workspace.UpdateCellSource(e.CellId, e.Source)"
+                                          OnKindChanged="e => Workspace.ChangeCellKind(e.CellId, e.Kind)"
+                                          OnMoveUp="id => Workspace.MoveCellUp(id)"
+                                          OnMoveDown="id => Workspace.MoveCellDown(id)"
+                                          OnAddBelow="id => Workspace.AddCell(CellKind.CSharp, null, id)"
+                                          OnClearOutput="Workspace.ClearCellOutput"
+                                          OnDelete="Workspace.DeleteCell" />
+                    }
+                </div>
+            }
+        </main>
+
+        <footer class="gn-statusbar" data-testid="notebook-statusbar">
+            <span class="gn-status-text @(Workspace.StatusIsError ? "err" : "")">
+                @(Workspace.StatusMessage ?? "Kernel Ready · Roslyn .NET 10")
+            </span>
+            <span class="gn-status-meta">
+                Exec [@Workspace.ExecutionCounter] · @Workspace.ActiveNotebook.Cells.Count cells · @Workspace.Variables.Count vars
+            </span>
+        </footer>
+    </div>
+
+    <HelpDrawer IsOpen="@Workspace.IsHelpDrawerOpen"
+                OnClose="Workspace.CloseHelpDrawer"
+                OnInsertSnippet="HandleInsertSnippet" />
+</div>
+
+@code {
+    private DotNetObjectReference<NotebookMain>? _dotNetRef;
+
+    protected override void OnInitialized()
+    {
+        Workspace.OnStateChanged += HandleWorkspaceChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _dotNetRef = DotNetObjectReference.Create(this);
+            try
+            {
+                await JS.InvokeVoidAsync("glacierNotebook.registerGlobalShortcuts", _dotNetRef);
+                await SyncAppearanceAsync();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private void HandleWorkspaceChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void HandleTitleChanged(ChangeEventArgs e)
+        => Workspace.RenameActiveNotebook(e.Value?.ToString() ?? string.Empty);
+
+    private async Task RunActiveCellAsync()
+    {
+        if (Workspace.ActiveCell is not null)
+        {
+            await Workspace.RunCellAsync(Workspace.ActiveCell.Id);
+        }
+    }
+
+    private void HandleInsertSnippet((CellKind Kind, string Snippet) payload)
+        => Workspace.InsertSnippetIntoCell(payload.Kind, payload.Snippet);
+
+    private async Task ToggleThemeAsync()
+    {
+        Workspace.ToggleTheme();
+        await SyncAppearanceAsync();
+    }
+
+    private async Task SelectAccentPresetAsync(string presetId)
+    {
+        Workspace.SetAccentPreset(presetId);
+        await SyncAppearanceAsync();
+    }
+
+    private async Task SyncAppearanceAsync()
+    {
+        bool isLight = string.Equals(Workspace.Theme, "light", StringComparison.OrdinalIgnoreCase);
+        var vars = NotebookThemeService.GetCssVariables(Workspace.AccentPresetId, isLight);
+        try
+        {
+            await JS.InvokeVoidAsync("glacierNotebook.applyAppearance", Workspace.Theme, Workspace.EditorFontSizePx, vars);
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task ExportGlnbAsync()
+    {
+        string json = Workspace.ExportActiveGlnb();
+        string fileName = MakeSafeFileName(Workspace.ActiveNotebook.Title) + ".glnb";
+        try
+        {
+            await JS.InvokeVoidAsync("glacierNotebook.downloadTextFile", fileName, json, "application/json;charset=utf-8");
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task ExportIpynbAsync()
+    {
+        string json = Workspace.ExportActiveIpynb();
+        string fileName = MakeSafeFileName(Workspace.ActiveNotebook.Title) + ".ipynb";
+        try
+        {
+            await JS.InvokeVoidAsync("glacierNotebook.downloadTextFile", fileName, json, "application/x-ipynb+json;charset=utf-8");
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task HandleImportFileAsync(InputFileChangeEventArgs e)
+    {
+        IBrowserFile? file = e.File;
+        if (file is null) return;
+        using var stream = file.OpenReadStream(maxAllowedSize: 16 * 1024 * 1024);
+        using var reader = new StreamReader(stream);
+        string content = await reader.ReadToEndAsync();
+        Workspace.ImportNotebookText(content, file.Name);
+    }
+
+    [JSInvokable]
+    public async Task OnGlobalShortcut(string command)
+    {
+        switch (command)
+        {
+            case "toggle-help":
+                Workspace.ToggleHelpDrawer();
+                break;
+            case "escape":
+                if (Workspace.IsHelpDrawerOpen)
+                    Workspace.CloseHelpDrawer();
+                break;
+            case "run-cell":
+                if (Workspace.ActiveCell is not null)
+                    await Workspace.RunCellAsync(Workspace.ActiveCell.Id, advanceToNext: false);
+                break;
+            case "run-cell-advance":
+                if (Workspace.ActiveCell is not null)
+                    await Workspace.RunCellAsync(Workspace.ActiveCell.Id, advanceToNext: true);
+                break;
+            case "move-cell-up":
+                if (Workspace.ActiveCell is not null)
+                    Workspace.MoveCellUp(Workspace.ActiveCell.Id);
+                break;
+            case "move-cell-down":
+                if (Workspace.ActiveCell is not null)
+                    Workspace.MoveCellDown(Workspace.ActiveCell.Id);
+                break;
+        }
+    }
+
+    private static string MakeSafeFileName(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return "notebook";
+        var invalid = Path.GetInvalidFileNameChars();
+        return string.Concat(title.Trim().Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c));
+    }
+
+    public void Dispose()
+    {
+        Workspace.OnStateChanged -= HandleWorkspaceChanged;
+        _dotNetRef?.Dispose();
+    }
+}

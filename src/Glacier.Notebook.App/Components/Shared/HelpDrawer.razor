@@ -1,0 +1,158 @@
+@using Glacier.Notebook.App.Services
+@using Glacier.Notebook.Core.Models
+@namespace Glacier.Notebook.App.Components.Shared
+
+@if (IsOpen)
+{
+    <div class="gn-drawer-backdrop" data-testid="help-drawer-backdrop" @onclick="OnClose">
+        <aside class="gn-help-drawer"
+               data-testid="help-drawer"
+               role="dialog"
+               aria-modal="true"
+               aria-label="Glacier Notebook Help and API Reference"
+               @onclick:stopPropagation="true">
+            <div class="gn-help-header">
+                <div class="gn-help-title-row">
+                    <GlacierBrandMark SizePx="24" AriaLabel="Glacier Notebook" />
+                    <div>
+                        <h2>Glacier Notebook Help</h2>
+                        <span class="gn-muted-caption">Interactive C# .NET 10 · Polaris · Plot · SQL</span>
+                    </div>
+                </div>
+                <button type="button"
+                        class="gn-icon-btn"
+                        data-testid="help-close-btn"
+                        title="Close Help Drawer (Escape)"
+                        aria-label="Close Help Drawer"
+                        @onclick="OnClose">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                        <path d="M4 4l8 8M12 4l-8 8" />
+                    </svg>
+                </button>
+            </div>
+
+            <div class="gn-help-search-wrap">
+                <input type="search"
+                       class="gn-help-search"
+                       data-testid="help-search-input"
+                       placeholder="Search tour, Display(), Polaris, Plot, SQL, or shortcuts..."
+                       aria-label="Search Help Reference"
+                       @bind="_searchQuery"
+                       @bind:event="oninput" />
+            </div>
+
+            <div class="gn-help-body">
+                @if (FilteredTour.Count > 0)
+                {
+                    <section class="gn-help-section">
+                        <h3>Getting Started Tour</h3>
+                        <div class="gn-tour-grid">
+                            @foreach (var step in FilteredTour)
+                            {
+                                <div class="gn-tour-card">
+                                    <span class="gn-tour-step">@step.StepNumber</span>
+                                    <div>
+                                        <div class="gn-tour-title">@step.Title</div>
+                                        <p>@step.Summary</p>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </section>
+                }
+
+                @if (FilteredCards.Count > 0)
+                {
+                    <section class="gn-help-section">
+                        <h3>API Quick-Reference &amp; Snippets</h3>
+                        <div class="gn-api-list">
+                            @foreach (var card in FilteredCards)
+                            {
+                                <div class="gn-api-card" data-testid="help-api-card-@card.Id">
+                                    <div class="gn-api-card-top">
+                                        <div>
+                                            <span class="gn-pill">@card.Category</span>
+                                            <h4>@card.Title</h4>
+                                        </div>
+                                        <button type="button"
+                                                class="gn-btn gn-btn-accent"
+                                                data-testid="insert-snippet-@card.Id"
+                                                title="Insert this runnable snippet into the active notebook"
+                                                @onclick="() => InsertSnippetAsync(card)">
+                                            Insert Snippet into Cell
+                                        </button>
+                                    </div>
+                                    <p>@card.Description</p>
+                                    <pre class="gn-snippet-pre"><code>@card.Snippet</code></pre>
+                                </div>
+                            }
+                        </div>
+                    </section>
+                }
+
+                @if (FilteredShortcuts.Count > 0)
+                {
+                    <section class="gn-help-section">
+                        <h3>Keyboard Shortcuts</h3>
+                        <table class="gn-shortcut-table">
+                            <thead>
+                                <tr>
+                                    <th>Shortcut</th>
+                                    <th>Action</th>
+                                    <th>Scope</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in FilteredShortcuts)
+                                {
+                                    <tr>
+                                        <td><kbd>@item.Keys</kbd></td>
+                                        <td>@item.Action</td>
+                                        <td class="gn-muted-caption">@item.Scope</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </section>
+                }
+
+                @if (FilteredTour.Count == 0 && FilteredCards.Count == 0 && FilteredShortcuts.Count == 0)
+                {
+                    <div class="gn-help-empty" data-testid="help-empty-search">
+                        No help entries matched "@_searchQuery". Clear the filter to view all guides.
+                    </div>
+                }
+            </div>
+        </aside>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<(CellKind Kind, string Snippet)> OnInsertSnippet { get; set; }
+
+    private string _searchQuery = string.Empty;
+
+    private List<HelpTourStep> FilteredTour => NotebookHelpCatalog.TourSteps
+        .Where(s => Matches(s.Title) || Matches(s.Summary))
+        .ToList();
+
+    private List<ApiReferenceCard> FilteredCards => NotebookHelpCatalog.ApiCards
+        .Where(c => Matches(c.Title) || Matches(c.Category) || Matches(c.Description) || Matches(c.Snippet))
+        .ToList();
+
+    private List<KeyboardShortcutItem> FilteredShortcuts => NotebookHelpCatalog.Shortcuts
+        .Where(k => Matches(k.Keys) || Matches(k.Action) || Matches(k.Scope))
+        .ToList();
+
+    private bool Matches(string text)
+        => string.IsNullOrWhiteSpace(_searchQuery)
+        || text.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private async Task InsertSnippetAsync(ApiReferenceCard card)
+    {
+        await OnInsertSnippet.InvokeAsync((card.TargetCellKind, card.Snippet));
+        await OnClose.InvokeAsync();
+    }
+}
