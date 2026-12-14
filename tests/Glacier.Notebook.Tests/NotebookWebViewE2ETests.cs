@@ -14,8 +14,8 @@ namespace Glacier.Notebook.Tests;
 [Trait("Category", "E2E")]
 public sealed class NotebookWebViewE2ETests
 {
-    private const string DefaultScreenshotDir =
-        @"C:\Users\spuri\.gemini\antigravity\brain\97d275ae-68f6-4366-bee0-58451b6fa953";
+    private static readonly string DefaultScreenshotDir =
+        Path.Combine(Path.GetTempPath(), "glacier-notebook-e2e");
 
     private static int GetFreeTcpPort()
     {
