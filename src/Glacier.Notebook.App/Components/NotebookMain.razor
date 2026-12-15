@@ -63,6 +63,14 @@
                         @onclick="() => Workspace.RestartKernelAsync()">
                     Restart Kernel
                 </button>
+                <button type="button"
+                        class="gn-btn @(Workspace.ExecutionMode == NotebookExecutionMode.ReactiveDag ? "gn-btn-reactive" : "")"
+                        data-testid="toolbar-exec-mode"
+                        title="Switch between Reactive DAG cascade and Linear execution mode"
+                        aria-label="Toggle Reactive DAG or Linear execution mode"
+                        @onclick="Workspace.ToggleExecutionMode">
+                    @(Workspace.ExecutionMode == NotebookExecutionMode.ReactiveDag ? "Reactive DAG" : "Linear")
+                </button>
 
                 <span class="gn-divider" aria-hidden="true"></span>
 
@@ -192,15 +200,21 @@
                                           IsActive="@isActive"
                                           IsFirst="@(i == 0)"
                                           IsLast="@(i == Workspace.ActiveNotebook.Cells.Count - 1)"
+                                          ExecutionMode="@Workspace.ExecutionMode"
+                                          DependencyNode="@Workspace.GetCellDependencyNode(cell.Id)"
                                           OnSelect="Workspace.SelectCell"
                                           OnRun="id => Workspace.RunCellAsync(id)"
-                                          OnSourceChanged="e => Workspace.UpdateCellSource(e.CellId, e.Source)"
+                                          OnSourceChanged="HandleSourceChangedAsync"
                                           OnKindChanged="e => Workspace.ChangeCellKind(e.CellId, e.Kind)"
                                           OnMoveUp="id => Workspace.MoveCellUp(id)"
                                           OnMoveDown="id => Workspace.MoveCellDown(id)"
                                           OnAddBelow="id => Workspace.AddCell(CellKind.CSharp, null, id)"
                                           OnClearOutput="Workspace.ClearCellOutput"
-                                          OnDelete="Workspace.DeleteCell" />
+                                          OnDelete="Workspace.DeleteCell"
+                                          OnWidgetChanged="e => Workspace.UpdateWidgetValueAsync(e.VariableName, e.Value)"
+                                          RequestCompletions="req => Workspace.GetCompletionsAsync(req.CellId, req.Source, req.CaretOffset)"
+                                          RequestQuickInfo="req => Workspace.GetQuickInfoAsync(req.CellId, req.Source, req.CaretOffset)"
+                                          RequestLiveDiagnostics="req => Workspace.GetLiveDiagnosticsAsync(req.CellId, req.Source)" />
                     }
                 </div>
             }
@@ -249,6 +263,12 @@
 
     private void HandleTitleChanged(ChangeEventArgs e)
         => Workspace.RenameActiveNotebook(e.Value?.ToString() ?? string.Empty);
+
+    private Task HandleSourceChangedAsync((string CellId, string Source) payload)
+    {
+        Workspace.UpdateCellSource(payload.CellId, payload.Source);
+        return Task.CompletedTask;
+    }
 
     private async Task RunActiveCellAsync()
     {

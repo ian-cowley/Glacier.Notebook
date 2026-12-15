@@ -38,6 +38,24 @@ public sealed class SqlCellExecutor : IDisposable
     }
 
     /// <summary>
+    /// Controls whether direct queries against <c>.parquet</c>, <c>.csv</c>, and <c>.ipc</c> files are permitted.
+    /// </summary>
+    public bool AllowExternalFileQueries
+    {
+        get => _context.AllowExternalFileQueries;
+        set => _context.AllowExternalFileQueries = value;
+    }
+
+    /// <summary>
+    /// Optional base directory confining external file queries in <c>Glacier.Sql 2.0.0</c>.
+    /// </summary>
+    public string? ExternalFileBaseDirectory
+    {
+        get => _context.ExternalFileBaseDirectory;
+        set => _context.ExternalFileBaseDirectory = value;
+    }
+
+    /// <summary>
     /// Resets the underlying SQL catalog and deletes temporary backing tables.
     /// </summary>
     public void Reset()
@@ -45,6 +63,8 @@ public sealed class SqlCellExecutor : IDisposable
         lock (_sync)
         {
             if (_disposed) return;
+            bool allowExternal = _context.AllowExternalFileQueries;
+            string? baseDir = _context.ExternalFileBaseDirectory;
             string oldDir = _catalogDir;
             _catalog.Dispose();
             TryDeleteDirectory(oldDir);
@@ -53,7 +73,11 @@ public sealed class SqlCellExecutor : IDisposable
             _catalogDir = CreateTempCatalogDir();
             _catalog = new CatalogManager(_catalogDir);
             _engine = new SqlEngine(_catalog);
-            _context = new Glacier.Sql.Engine.ExecutionContext(_catalog);
+            _context = new Glacier.Sql.Engine.ExecutionContext(_catalog)
+            {
+                AllowExternalFileQueries = allowExternal,
+                ExternalFileBaseDirectory = baseDir
+            };
         }
     }
 
@@ -99,10 +123,13 @@ public sealed class SqlCellExecutor : IDisposable
                     Variables: session.CaptureSnapshots());
             }
 
+            var scalarParams = session.GetScalarParameters();
             foreach (string stmt in statements)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                ExecuteResult res = await _engine.ExecuteAsync(stmt, _context).ConfigureAwait(false);
+                ExecuteResult res = scalarParams.Count > 0
+                    ? await _engine.ExecuteAsync(stmt, _context, scalarParams).ConfigureAwait(false)
+                    : await _engine.ExecuteAsync(stmt, _context).ConfigureAwait(false);
                 if (!res.Success)
                 {
                     diagnostics.Add(new CellDiagnostic(

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -12,8 +14,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Glacier.DocTree.Core;
 using Glacier.Graphics;
+using Glacier.ML.Trees;
 using Glacier.Notebook.Core.Models;
+using Glacier.Notebook.Core.Reactivity;
 using Glacier.Notebook.Core.Rendering;
+using Glacier.Notebook.Core.Widgets;
+using Glacier.Onnx.Runtime;
 using Glacier.Plot.Figures;
 using Glacier.Polaris;
 using Glacier.Sci.Signal;
@@ -32,12 +38,19 @@ namespace Glacier.Notebook.Core.Kernel;
 public sealed class NotebookHostGlobals
 {
     private readonly Action<object?, string?> _displaySink;
+    private readonly string? _sourceCellId;
 
     public NotebookHostGlobals(NotebookSessionState state, Action<object?, string?> displaySink, CancellationToken cancellationToken)
+        : this(state, displaySink, cancellationToken, null)
+    {
+    }
+
+    public NotebookHostGlobals(NotebookSessionState state, Action<object?, string?> displaySink, CancellationToken cancellationToken, string? sourceCellId)
     {
         State = state ?? throw new ArgumentNullException(nameof(state));
         _displaySink = displaySink ?? throw new ArgumentNullException(nameof(displaySink));
         CancellationToken = cancellationToken;
+        _sourceCellId = sourceCellId;
     }
 
     /// <summary>
@@ -51,9 +64,18 @@ public sealed class NotebookHostGlobals
     public CancellationToken CancellationToken { get; }
 
     /// <summary>
-    /// Emits a rich formatted output (DataFrame table, Figure SVG/PNG, framebuffer, or object) into the cell output area.
+    /// Emits a rich formatted output (DataFrame table, Figure SVG/PNG/JPEG/WebP, framebuffer, or object) into the cell output area.
     /// </summary>
     public void Display(object? value, string? title = null) => _displaySink(value, title);
+
+    /// <summary>
+    /// Renders Markdown content via <c>Glacier.DocTree</c> directly into the cell output area.
+    /// </summary>
+    public void DisplayMarkdown(string markdown, string? title = null)
+    {
+        string html = MarkdownCellRenderer.RenderHtml(markdown ?? string.Empty);
+        _displaySink(new NotebookOutput(NotebookMimeTypes.TextHtml, html, PlainText: markdown ?? string.Empty, Title: title), title);
+    }
 
     /// <summary>
     /// Writes a plain-text value to cell standard output.
@@ -69,6 +91,150 @@ public sealed class NotebookHostGlobals
     /// Stores a typed variable in <see cref="State"/>.
     /// </summary>
     public void Set<T>(string name, T value) => State.Set(name, value);
+
+    /// <summary>
+    /// Declares or reads a two-way bound numeric <see cref="NotebookWidgetKind.Slider"/> widget.
+    /// </summary>
+    public double Slider(string name, double min = 0, double max = 100, double step = 1, double? defaultValue = null, string? label = null)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Widget name cannot be null or whitespace.", nameof(name));
+        if (max < min)
+            (min, max) = (max, min);
+        double safeStep = step <= 0 ? 1 : step;
+
+        double value;
+        if (State.TryGetRaw(name, out object? existing) && existing is IConvertible && existing is not bool && existing is not string)
+        {
+            value = Math.Clamp(Convert.ToDouble(existing, CultureInfo.InvariantCulture), min, max);
+        }
+        else if (State.TryGet<double>(name, out double typedExisting))
+        {
+            value = Math.Clamp(typedExisting, min, max);
+        }
+        else
+        {
+            value = Math.Clamp(defaultValue ?? min, min, max);
+            State.Set(name, value);
+        }
+
+        var widget = new NotebookWidgetDefinition(
+            Id: $"w-{name}",
+            VariableName: name,
+            Kind: NotebookWidgetKind.Slider,
+            Label: string.IsNullOrWhiteSpace(label) ? name : label,
+            NumericValue: value,
+            Min: min,
+            Max: max,
+            Step: safeStep,
+            SourceCellId: _sourceCellId);
+
+        State.RegisterWidget(widget);
+        _displaySink(widget, widget.Label);
+        return value;
+    }
+
+    /// <summary>
+    /// Declares or reads a two-way bound <see cref="NotebookWidgetKind.Dropdown"/> widget.
+    /// </summary>
+    public string Dropdown(string name, IEnumerable<string> options, string? defaultValue = null, string? label = null)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Widget name cannot be null or whitespace.", nameof(name));
+        ArgumentNullException.ThrowIfNull(options);
+
+        var optionList = options.Where(static o => o is not null).ToList();
+        string fallback = defaultValue ?? (optionList.Count > 0 ? optionList[0] : string.Empty);
+
+        string value;
+        if (State.TryGet<string>(name, out string existing) && (optionList.Count == 0 || optionList.Contains(existing, StringComparer.Ordinal)))
+        {
+            value = existing;
+        }
+        else
+        {
+            value = fallback;
+            State.Set(name, value);
+        }
+
+        var widget = new NotebookWidgetDefinition(
+            Id: $"w-{name}",
+            VariableName: name,
+            Kind: NotebookWidgetKind.Dropdown,
+            Label: string.IsNullOrWhiteSpace(label) ? name : label,
+            StringValue: value,
+            Options: optionList,
+            SourceCellId: _sourceCellId);
+
+        State.RegisterWidget(widget);
+        _displaySink(widget, widget.Label);
+        return value;
+    }
+
+    /// <summary>
+    /// Declares or reads a two-way bound boolean <see cref="NotebookWidgetKind.Toggle"/> widget.
+    /// </summary>
+    public bool Toggle(string name, bool defaultValue = false, string? label = null)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Widget name cannot be null or whitespace.", nameof(name));
+
+        bool value;
+        if (State.TryGet<bool>(name, out bool existing))
+        {
+            value = existing;
+        }
+        else
+        {
+            value = defaultValue;
+            State.Set(name, value);
+        }
+
+        var widget = new NotebookWidgetDefinition(
+            Id: $"w-{name}",
+            VariableName: name,
+            Kind: NotebookWidgetKind.Toggle,
+            Label: string.IsNullOrWhiteSpace(label) ? name : label,
+            BoolValue: value,
+            SourceCellId: _sourceCellId);
+
+        State.RegisterWidget(widget);
+        _displaySink(widget, widget.Label);
+        return value;
+    }
+
+    /// <summary>
+    /// Declares or reads a two-way bound string <see cref="NotebookWidgetKind.TextInput"/> widget.
+    /// </summary>
+    public string TextInput(string name, string defaultValue = "", string? label = null, string? placeholder = null)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Widget name cannot be null or whitespace.", nameof(name));
+
+        string value;
+        if (State.TryGet<string>(name, out string existing))
+        {
+            value = existing;
+        }
+        else
+        {
+            value = defaultValue ?? string.Empty;
+            State.Set(name, value);
+        }
+
+        var widget = new NotebookWidgetDefinition(
+            Id: $"w-{name}",
+            VariableName: name,
+            Kind: NotebookWidgetKind.TextInput,
+            Label: string.IsNullOrWhiteSpace(label) ? name : label,
+            StringValue: value,
+            InputHint: placeholder,
+            SourceCellId: _sourceCellId);
+
+        State.RegisterWidget(widget);
+        _displaySink(widget, widget.Label);
+        return value;
+    }
 }
 
 internal sealed class NotebookAssemblyLoadContext : AssemblyLoadContext
@@ -104,9 +270,14 @@ public sealed class RoslynNotebookKernel : IDisposable
         "Glacier.Polaris.Data",
         "Glacier.Plot.Core",
         "Glacier.Plot.Figures",
+        "Glacier.Plot.Plottables",
         "Glacier.Plot.Statistical.Grammar",
         "Glacier.Graphics",
         "Glacier.Graphics.Raster",
+        "Glacier.Graphics.Svg",
+        "Glacier.Graphics.Codecs.Png",
+        "Glacier.Graphics.Codecs.Jpeg",
+        "Glacier.Graphics.Codecs.Webp",
         "Glacier.DocTree.Core",
         "Glacier.Sql.Engine",
         "Glacier.Sci.Signal",
@@ -131,11 +302,25 @@ public sealed class RoslynNotebookKernel : IDisposable
         "Glacier.Scrape.Dom",
         "Glacier.Scrape.Selectors",
         "Glacier.Scrape.Extract",
+        "Glacier.Scrape.Sanitization",
         "Glacier.Scrape.Crawl",
+        "Glacier.Scrape.Browser",
         "Glacier.Scrape.Samples",
+        "Glacier.ML.Core",
+        "Glacier.ML.Trees",
+        "Glacier.ML.Linear",
+        "Glacier.ML.Clustering",
+        "Glacier.ML.Decomposition",
+        "Glacier.ML.Explainability",
+        "Glacier.ML.ModelSelection",
+        "Glacier.ML.Pipelines",
+        "Glacier.ML.Preprocessing",
+        "Glacier.Onnx.Ir",
+        "Glacier.Onnx.Runtime",
         "Glacier.Notebook.Core.Kernel",
         "Glacier.Notebook.Core.Models",
-        "Glacier.Notebook.Core.Rendering"
+        "Glacier.Notebook.Core.Rendering",
+        "Glacier.Notebook.Core.Widgets"
     ];
 
     private static readonly CSharpParseOptions s_scriptParseOptions =
@@ -147,6 +332,9 @@ public sealed class RoslynNotebookKernel : IDisposable
             optimizationLevel: OptimizationLevel.Release,
             allowUnsafe: true,
             usings: s_defaultUsings);
+
+    internal static IReadOnlyList<MetadataReference> DefaultMetadataReferences => s_defaultReferences.Value;
+    internal static CSharpCompilationOptions ScriptCompilationOptions => s_scriptCompilationOptions;
 
     private readonly ConcurrentBag<MemoryStream> _streamPool = new();
     private readonly SemaphoreSlim _executionGate = new(1, 1);
@@ -173,6 +361,24 @@ public sealed class RoslynNotebookKernel : IDisposable
     public int ExecutionCounter => Volatile.Read(ref _executionCounter);
 
     /// <summary>
+    /// Controls whether SQL cells may query external <c>.parquet</c>, <c>.csv</c>, and <c>.ipc</c> files.
+    /// </summary>
+    public bool AllowExternalFileQueries
+    {
+        get => _sqlExecutor.AllowExternalFileQueries;
+        set => _sqlExecutor.AllowExternalFileQueries = value;
+    }
+
+    /// <summary>
+    /// Optional base directory confining external file queries in SQL cells.
+    /// </summary>
+    public string? ExternalFileBaseDirectory
+    {
+        get => _sqlExecutor.ExternalFileBaseDirectory;
+        set => _sqlExecutor.ExternalFileBaseDirectory = value;
+    }
+
+    /// <summary>
     /// Executes a <see cref="NotebookCell"/> according to its <see cref="CellKind"/> and updates its execution telemetry.
     /// </summary>
     public async Task<CellExecutionResult> ExecuteCellAsync(NotebookCell cell, CancellationToken cancellationToken = default)
@@ -183,7 +389,7 @@ public sealed class RoslynNotebookKernel : IDisposable
         {
             CellExecutionResult result = cell.Kind switch
             {
-                CellKind.CSharp => await ExecuteCSharpAsync(cell.Source, cancellationToken).ConfigureAwait(false),
+                CellKind.CSharp => await ExecuteCSharpCoreAsync(cell.Source, cell.Id, cancellationToken).ConfigureAwait(false),
                 CellKind.Sql => await ExecuteSqlAsync(cell.Source, cancellationToken).ConfigureAwait(false),
                 CellKind.Markdown => ExecuteMarkdown(cell.Source),
                 _ => throw new NotSupportedException($"Unsupported cell kind: {cell.Kind}")
@@ -191,6 +397,7 @@ public sealed class RoslynNotebookKernel : IDisposable
 
             cell.ExecutionCount = result.ExecutionOrder;
             cell.LastResult = result;
+            cell.IsStale = false;
             return result;
         }
         finally
@@ -200,9 +407,204 @@ public sealed class RoslynNotebookKernel : IDisposable
     }
 
     /// <summary>
+    /// Executes an entire <see cref="NotebookDocument"/> either in <see cref="NotebookExecutionMode.ReactiveDag"/>
+    /// topological order or <see cref="NotebookExecutionMode.Linear"/> document order.
+    /// </summary>
+    public async Task<IReadOnlyList<CellExecutionResult>> ExecuteDocumentAsync(
+        NotebookDocument document,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(document);
+
+        if (document.ExecutionMode == NotebookExecutionMode.Linear)
+        {
+            var linearResults = new List<CellExecutionResult>(document.Cells.Count);
+            foreach (NotebookCell cell in document.Cells.ToList())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                CellExecutionResult res = await ExecuteCellAsync(cell, cancellationToken).ConfigureAwait(false);
+                linearResults.Add(res);
+                if (!res.Success)
+                    break;
+            }
+            return linearResults;
+        }
+
+        NotebookDependencyGraph graph = CellDependencyAnalyzer.Analyze(document);
+        if (graph.HasCycles)
+        {
+            return [BuildCycleErrorResult(graph, document)];
+        }
+
+        var cellById = document.Cells.ToDictionary(static c => c.Id, StringComparer.Ordinal);
+        var results = new List<CellExecutionResult>(graph.TopologicalOrder.Count);
+        foreach (string cellId in graph.TopologicalOrder)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!cellById.TryGetValue(cellId, out NotebookCell? cell))
+                continue;
+            CellExecutionResult res = await ExecuteCellAsync(cell, cancellationToken).ConfigureAwait(false);
+            results.Add(res);
+            if (!res.Success)
+                break;
+        }
+        return results;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="cellId"/> and, when <see cref="NotebookDocument.ExecutionMode"/> is
+    /// <see cref="NotebookExecutionMode.ReactiveDag"/>, automatically cascades execution in topological order
+    /// to all transitive downstream dependents.
+    /// </summary>
+    public async Task<IReadOnlyList<CellExecutionResult>> RunCellReactiveAsync(
+        NotebookDocument document,
+        string cellId,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(document);
+
+        var cellById = document.Cells.ToDictionary(static c => c.Id, StringComparer.Ordinal);
+        if (!cellById.TryGetValue(cellId, out NotebookCell? origin))
+            return Array.Empty<CellExecutionResult>();
+
+        if (document.ExecutionMode == NotebookExecutionMode.Linear)
+        {
+            return [await ExecuteCellAsync(origin, cancellationToken).ConfigureAwait(false)];
+        }
+
+        NotebookDependencyGraph graph = CellDependencyAnalyzer.Analyze(document);
+        if (graph.HasCycles)
+        {
+            var cycleNode = graph.Nodes.FirstOrDefault(n => string.Equals(n.CellId, cellId, StringComparison.Ordinal));
+            if (cycleNode is { InCycle: true })
+            {
+                var err = BuildCycleErrorResult(graph, document);
+                origin.LastResult = err;
+                return [err];
+            }
+        }
+
+        IReadOnlyList<string> order = CellDependencyAnalyzer.GetCascadeExecutionOrder(graph, cellId, includeOrigin: true);
+        foreach (string depId in order)
+        {
+            if (depId != cellId && cellById.TryGetValue(depId, out var depCell))
+                depCell.IsStale = true;
+        }
+
+        var results = new List<CellExecutionResult>(order.Count);
+        foreach (string targetId in order)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!cellById.TryGetValue(targetId, out NotebookCell? targetCell))
+                continue;
+            CellExecutionResult res = await ExecuteCellAsync(targetCell, cancellationToken).ConfigureAwait(false);
+            results.Add(res);
+            if (!res.Success)
+                break;
+        }
+        return results;
+    }
+
+    /// <summary>
+    /// Updates a reactive widget's bound session value and, in <see cref="NotebookExecutionMode.ReactiveDag"/> mode,
+    /// re-executes the widget source cell (if present) and all transitive dependent cells.
+    /// </summary>
+    public async Task<IReadOnlyList<CellExecutionResult>> UpdateWidgetValueAsync(
+        NotebookDocument document,
+        string variableName,
+        object? newValue,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(document);
+        if (string.IsNullOrWhiteSpace(variableName))
+            throw new ArgumentException("Widget variable name cannot be null or whitespace.", nameof(variableName));
+
+        _session.Set(variableName, newValue);
+
+        string? sourceCellId = null;
+        if (_session.TryGetWidget(variableName, out var existingWidget) && existingWidget is not null)
+        {
+            sourceCellId = existingWidget.SourceCellId;
+            NotebookWidgetDefinition updated = existingWidget.Kind switch
+            {
+                NotebookWidgetKind.Slider => existingWidget with { NumericValue = Convert.ToDouble(newValue, CultureInfo.InvariantCulture) },
+                NotebookWidgetKind.Toggle => existingWidget with { BoolValue = Convert.ToBoolean(newValue, CultureInfo.InvariantCulture) },
+                _ => existingWidget with { StringValue = Convert.ToString(newValue, CultureInfo.InvariantCulture) ?? string.Empty }
+            };
+            _session.RegisterWidget(updated);
+        }
+
+        if (document.ExecutionMode == NotebookExecutionMode.Linear)
+        {
+            return Array.Empty<CellExecutionResult>();
+        }
+
+        NotebookDependencyGraph graph = CellDependencyAnalyzer.Analyze(document);
+        var cellById = document.Cells.ToDictionary(static c => c.Id, StringComparer.Ordinal);
+        var executionIds = new HashSet<string>(StringComparer.Ordinal);
+
+        if (!string.IsNullOrWhiteSpace(sourceCellId) && cellById.ContainsKey(sourceCellId))
+        {
+            foreach (string id in CellDependencyAnalyzer.GetCascadeExecutionOrder(graph, sourceCellId, includeOrigin: true))
+                executionIds.Add(id);
+        }
+
+        foreach (string id in CellDependencyAnalyzer.GetVariableCascadeOrder(graph, variableName))
+            executionIds.Add(id);
+
+        if (executionIds.Count == 0)
+            return Array.Empty<CellExecutionResult>();
+
+        var ordered = graph.TopologicalOrder.Where(executionIds.Contains).ToList();
+        foreach (string id in ordered)
+        {
+            if (cellById.TryGetValue(id, out var c))
+                c.IsStale = true;
+        }
+
+        var results = new List<CellExecutionResult>(ordered.Count);
+        foreach (string id in ordered)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!cellById.TryGetValue(id, out var c))
+                continue;
+            CellExecutionResult res = await ExecuteCellAsync(c, cancellationToken).ConfigureAwait(false);
+            results.Add(res);
+            if (!res.Success)
+                break;
+        }
+        return results;
+    }
+
+    private CellExecutionResult BuildCycleErrorResult(NotebookDependencyGraph graph, NotebookDocument document)
+    {
+        int order = Interlocked.Increment(ref _executionCounter);
+        string cycleIds = string.Join(" -> ", graph.Cycles.SelectMany(static c => c));
+        string msg = $"Circular cell dependency detected: {cycleIds}";
+        var diag = new CellDiagnostic("Error", "DAG0001", msg, 1, 1, 1, 1);
+        return new CellExecutionResult(
+            order,
+            Success: false,
+            StdOut: string.Empty,
+            Outputs: Array.Empty<NotebookOutput>(),
+            Diagnostics: [diag],
+            ErrorMessage: msg,
+            StackTrace: null,
+            ElapsedMs: 0,
+            AllocatedBytes: 0,
+            Variables: _session.CaptureSnapshots());
+    }
+
+    /// <summary>
     /// Compiles and executes a C# interactive cell against the persistent Roslyn compilation chain.
     /// </summary>
-    public async Task<CellExecutionResult> ExecuteCSharpAsync(string code, CancellationToken cancellationToken = default)
+    public Task<CellExecutionResult> ExecuteCSharpAsync(string code, CancellationToken cancellationToken = default)
+        => ExecuteCSharpCoreAsync(code, sourceCellId: null, cancellationToken);
+
+    private async Task<CellExecutionResult> ExecuteCSharpCoreAsync(string code, string? sourceCellId, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -309,7 +711,7 @@ public sealed class RoslynNotebookKernel : IDisposable
             }
 
             peStream.Position = 0;
-            Assembly compiledAssembly = _loadContext.LoadFromStream(peStream);
+            Assembly compiledAssembly = LoadSubmissionAssembly(peStream);
 
             IMethodSymbol? entryPoint = compilation.GetEntryPoint(ct);
             if (entryPoint is null)
@@ -329,15 +731,14 @@ public sealed class RoslynNotebookKernel : IDisposable
 
             Type submissionType = ResolveSubmissionType(compiledAssembly, entryPoint.ContainingType.Name)
                 ?? throw new InvalidOperationException($"Unable to locate submission type '{entryPoint.ContainingType.Name}'.");
-            MethodInfo factoryMethod = submissionType.GetMethod(
-                entryPoint.Name,
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            MethodInfo factoryMethod = ResolveEntryMethod(submissionType, entryPoint.Name)
                 ?? throw new InvalidOperationException($"Unable to locate entry method '{entryPoint.Name}'.");
 
             var globals = new NotebookHostGlobals(
                 _session,
                 (value, title) => outputs.Add(RichOutputFormatter.Format(value, title)),
-                ct);
+                ct,
+                sourceCellId);
 
             object?[] submissionArray = new object?[_submissionInstances.Count + 2];
             submissionArray[0] = globals;
@@ -515,6 +916,11 @@ public sealed class RoslynNotebookKernel : IDisposable
         }
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode", Justification = "Roslyn script execution dynamically loads freshly emitted PE assemblies.")]
+    private Assembly LoadSubmissionAssembly(MemoryStream peStream)
+        => _loadContext.LoadFromStream(peStream);
+
+    [UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers", Justification = "Roslyn script submissions expose compiler-generated fields for session inspection.")]
     private void CaptureSubmissionFields(object submissionInstance)
     {
         Type type = submissionInstance.GetType();
@@ -530,6 +936,7 @@ public sealed class RoslynNotebookKernel : IDisposable
         }
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode", Justification = "Roslyn script submissions are resolved by compiler-emitted type name.")]
     private static Type? ResolveSubmissionType(Assembly assembly, string metadataName)
     {
         Type? direct = assembly.GetType(metadataName);
@@ -542,6 +949,10 @@ public sealed class RoslynNotebookKernel : IDisposable
         }
         return null;
     }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers", Justification = "Roslyn script entry point is invoked on freshly emitted submission type.")]
+    private static MethodInfo? ResolveEntryMethod(Type submissionType, string entryName)
+        => submissionType.GetMethod(entryName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
 
     private MemoryStream RentStream()
     {
@@ -603,6 +1014,8 @@ public sealed class RoslynNotebookKernel : IDisposable
             typeof(Fft).Assembly,
             typeof(PixelFormat).Assembly,
             typeof(CompactHtmlDocument).Assembly,
+            typeof(FastGradientBoostedClassifier).Assembly,
+            typeof(GraphSession).Assembly,
             typeof(RoslynNotebookKernel).Assembly,
             typeof(DynamicAttribute).Assembly
         ];

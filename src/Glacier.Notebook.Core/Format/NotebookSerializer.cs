@@ -15,7 +15,8 @@ internal sealed class GlnbDocumentDto
 {
     public string Id { get; set; } = string.Empty;
     public string Title { get; set; } = "Untitled Notebook";
-    public string FormatVersion { get; set; } = "1.0";
+    public string FormatVersion { get; set; } = "2.0";
+    public NotebookExecutionMode ExecutionMode { get; set; } = NotebookExecutionMode.ReactiveDag;
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset ModifiedUtc { get; set; } = DateTimeOffset.UtcNow;
     public Dictionary<string, string> Metadata { get; set; } = new();
@@ -175,6 +176,7 @@ public static class NotebookSerializer
             Id = document.Id,
             Title = document.Title,
             FormatVersion = document.FormatVersion,
+            ExecutionMode = document.ExecutionMode,
             CreatedUtc = document.CreatedUtc,
             ModifiedUtc = document.ModifiedUtc,
             Metadata = new Dictionary<string, string>(document.Metadata),
@@ -219,6 +221,7 @@ public static class NotebookSerializer
             Id = string.IsNullOrWhiteSpace(dto.Id) ? Guid.NewGuid().ToString("N")[..12] : dto.Id,
             Title = string.IsNullOrWhiteSpace(dto.Title) ? "Untitled Notebook" : dto.Title,
             FormatVersion = string.IsNullOrWhiteSpace(dto.FormatVersion) ? "1.0" : dto.FormatVersion,
+            ExecutionMode = dto.ExecutionMode,
             CreatedUtc = dto.CreatedUtc,
             ModifiedUtc = dto.ModifiedUtc,
             Metadata = dto.Metadata ?? new Dictionary<string, string>(),
@@ -422,9 +425,21 @@ public static class NotebookSerializer
             {
                 data["image/png"] = JsonSerializer.SerializeToElement(output.Content, NotebookJsonContext.Default.String);
             }
+            else if (string.Equals(output.MimeType, NotebookMimeTypes.ImageJpegBase64, StringComparison.OrdinalIgnoreCase))
+            {
+                data["image/jpeg"] = JsonSerializer.SerializeToElement(output.Content, NotebookJsonContext.Default.String);
+            }
+            else if (string.Equals(output.MimeType, NotebookMimeTypes.ImageWebpBase64, StringComparison.OrdinalIgnoreCase))
+            {
+                data["image/webp"] = JsonSerializer.SerializeToElement(output.Content, NotebookJsonContext.Default.String);
+            }
             else if (string.Equals(output.MimeType, NotebookMimeTypes.ImageSvg, StringComparison.OrdinalIgnoreCase))
             {
                 data["image/svg+xml"] = ToSourceLinesElement(output.Content);
+            }
+            else if (string.Equals(output.MimeType, NotebookMimeTypes.GlacierWidgetJson, StringComparison.OrdinalIgnoreCase))
+            {
+                data[NotebookMimeTypes.GlacierWidgetJson] = JsonSerializer.SerializeToElement(output.Content, NotebookJsonContext.Default.String);
             }
             else if (string.Equals(output.MimeType, NotebookMimeTypes.TextHtml, StringComparison.OrdinalIgnoreCase))
             {
@@ -497,13 +512,25 @@ public static class NotebookSerializer
                 string? plain = item.Data.TryGetValue("text/plain", out var pEl) ? ReadJupyterText(pEl) : null;
                 string? json = item.Data.TryGetValue(NotebookMimeTypes.GlacierDataFrameJson, out var jEl) ? ReadJupyterText(jEl) : null;
 
-                if (item.Data.TryGetValue("image/svg+xml", out var svgEl))
+                if (item.Data.TryGetValue(NotebookMimeTypes.GlacierWidgetJson, out var widgetEl))
+                {
+                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.GlacierWidgetJson, ReadJupyterText(widgetEl), plain, JsonData: ReadJupyterText(widgetEl)));
+                }
+                else if (item.Data.TryGetValue("image/svg+xml", out var svgEl))
                 {
                     mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImageSvg, ReadJupyterText(svgEl), plain, JsonData: json));
                 }
                 else if (item.Data.TryGetValue("image/png", out var pngEl))
                 {
                     mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImagePngBase64, ReadJupyterText(pngEl).Trim(), plain, JsonData: json));
+                }
+                else if (item.Data.TryGetValue("image/jpeg", out var jpegEl))
+                {
+                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImageJpegBase64, ReadJupyterText(jpegEl).Trim(), plain, JsonData: json));
+                }
+                else if (item.Data.TryGetValue("image/webp", out var webpEl))
+                {
+                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImageWebpBase64, ReadJupyterText(webpEl).Trim(), plain, JsonData: json));
                 }
                 else if (item.Data.TryGetValue("text/html", out var htmlEl))
                 {

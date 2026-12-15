@@ -16,6 +16,16 @@ public enum CellKind
 }
 
 /// <summary>
+/// Execution scheduling mode for multi-cell notebooks.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<NotebookExecutionMode>))]
+public enum NotebookExecutionMode
+{
+    ReactiveDag,
+    Linear
+}
+
+/// <summary>
 /// Canonical MIME type identifiers emitted by the notebook output pipeline.
 /// </summary>
 public static class NotebookMimeTypes
@@ -24,7 +34,10 @@ public static class NotebookMimeTypes
     public const string TextHtml = "text/html";
     public const string ImageSvg = "image/svg+xml";
     public const string ImagePngBase64 = "image/png;base64";
+    public const string ImageJpegBase64 = "image/jpeg;base64";
+    public const string ImageWebpBase64 = "image/webp;base64";
     public const string GlacierDataFrameJson = "application/vnd.glacier.dataframe+json";
+    public const string GlacierWidgetJson = "application/vnd.glacier.widget+json";
     public const string Error = "application/vnd.glacier.error+json";
 }
 
@@ -78,6 +91,28 @@ public sealed record CellExecutionResult(
     IReadOnlyList<VariableSnapshot> Variables);
 
 /// <summary>
+/// Dependency metadata computed for a single cell in a notebook DAG.
+/// </summary>
+public sealed record CellDependencyNode(
+    string CellId,
+    IReadOnlyList<string> Defines,
+    IReadOnlyList<string> References,
+    IReadOnlyList<string> UpstreamCellIds,
+    IReadOnlyList<string> DownstreamCellIds,
+    bool InCycle = false);
+
+/// <summary>
+/// Complete directed acyclic dependency graph across a <see cref="NotebookDocument"/>.
+/// </summary>
+public sealed record NotebookDependencyGraph(
+    IReadOnlyList<CellDependencyNode> Nodes,
+    IReadOnlyList<string> TopologicalOrder,
+    IReadOnlyList<IReadOnlyList<string>> Cycles)
+{
+    public bool HasCycles => Cycles.Count > 0;
+}
+
+/// <summary>
 /// Editable cell inside a notebook document.
 /// </summary>
 public sealed class NotebookCell
@@ -91,6 +126,9 @@ public sealed class NotebookCell
     [JsonIgnore]
     public bool IsRunning { get; set; }
 
+    [JsonIgnore]
+    public bool IsStale { get; set; }
+
     public Dictionary<string, string> Metadata { get; set; } = new();
 }
 
@@ -101,7 +139,8 @@ public sealed class NotebookDocument
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
     public string Title { get; set; } = "Untitled Notebook";
-    public string FormatVersion { get; set; } = "1.0";
+    public string FormatVersion { get; set; } = "2.0";
+    public NotebookExecutionMode ExecutionMode { get; set; } = NotebookExecutionMode.ReactiveDag;
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset ModifiedUtc { get; set; } = DateTimeOffset.UtcNow;
     public List<NotebookCell> Cells { get; set; } = new();

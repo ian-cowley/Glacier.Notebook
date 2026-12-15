@@ -104,6 +104,22 @@ window.glacierNotebook = (() => {
         window.addEventListener("keydown", shortcutHandler, true);
     }
 
+    function getCaretOffset(elementId) {
+        const el = document.getElementById(elementId);
+        if (!el || typeof el.selectionStart !== "number") return 0;
+        return el.selectionStart;
+    }
+
+    function setEditorValueAndCaret(elementId, value, caretOffset) {
+        const el = document.getElementById(elementId);
+        if (!el) return false;
+        el.value = value || "";
+        const pos = Math.max(0, Math.min(el.value.length, Number(caretOffset) || 0));
+        el.focus();
+        el.setSelectionRange(pos, pos);
+        return true;
+    }
+
     function unregisterGlobalShortcuts() {
         if (shortcutHandler) {
             window.removeEventListener("keydown", shortcutHandler, true);
@@ -118,6 +134,8 @@ window.glacierNotebook = (() => {
         downloadTextFile,
         scrollToCell,
         triggerFileInput,
+        getCaretOffset,
+        setEditorValueAndCaret,
         registerGlobalShortcuts,
         unregisterGlobalShortcuts
     };

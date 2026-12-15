@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Glacier.Notebook.Core.Models;
+using Glacier.Notebook.Core.Widgets;
 using Glacier.Polaris;
 using Glacier.Polaris.Data;
 
@@ -21,6 +22,7 @@ public sealed record SessionVariableEntry(string Name, Type DeclaredType, object
 public sealed class NotebookSessionState
 {
     private readonly ConcurrentDictionary<string, SessionVariableEntry> _variables = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, NotebookWidgetDefinition> _widgets = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Stores or overwrites a named variable in the session state.
@@ -121,9 +123,63 @@ public sealed class NotebookSessionState
     public bool Remove(string name) => _variables.TryRemove(name, out _);
 
     /// <summary>
-    /// Clears all variables in the session state.
+    /// Clears all variables and registered interactive widgets in the session state.
     /// </summary>
-    public void Clear() => _variables.Clear();
+    public void Clear()
+    {
+        _variables.Clear();
+        _widgets.Clear();
+    }
+
+    /// <summary>
+    /// Registers or refreshes a reactive widget descriptor and binds its value in session state.
+    /// </summary>
+    public NotebookWidgetDefinition RegisterWidget(NotebookWidgetDefinition widget)
+    {
+        ArgumentNullException.ThrowIfNull(widget);
+        _widgets[widget.VariableName] = widget;
+        return widget;
+    }
+
+    /// <summary>
+    /// Returns all registered interactive widgets ordered by variable name.
+    /// </summary>
+    public IReadOnlyList<NotebookWidgetDefinition> GetWidgets()
+        => _widgets.Values.OrderBy(static w => w.VariableName, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>
+    /// Attempts to look up a registered widget definition by variable name.
+    /// </summary>
+    public bool TryGetWidget(string variableName, out NotebookWidgetDefinition? widget)
+        => _widgets.TryGetValue(variableName, out widget);
+
+    /// <summary>
+    /// Returns scalar session values suitable for named SQL parameter binding (<c>@name</c> / <c>$name</c>).
+    /// </summary>
+    public IReadOnlyDictionary<string, object?> GetScalarParameters()
+    {
+        var result = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in _variables)
+        {
+            object? val = kvp.Value.Value;
+            if (IsBindableScalar(val))
+            {
+                result[kvp.Key] = val;
+            }
+        }
+        return result;
+    }
+
+    private static bool IsBindableScalar(object? value) => value switch
+    {
+        null => true,
+        string => true,
+        bool => true,
+        byte or sbyte or short or ushort or int or uint or long or ulong => true,
+        float or double or decimal => true,
+        DateTime or DateTimeOffset or Guid => true,
+        _ => false
+    };
 
     /// <summary>
     /// Returns all active <see cref="DataFrame"/> instances keyed by variable name for SQL integration.

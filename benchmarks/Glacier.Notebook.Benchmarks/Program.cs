@@ -5,7 +5,9 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Running;
 using Glacier.Notebook.Core.Format;
 using Glacier.Notebook.Core.Kernel;
+using Glacier.Notebook.Core.Language;
 using Glacier.Notebook.Core.Models;
+using Glacier.Notebook.Core.Reactivity;
 using Glacier.Notebook.Core.Rendering;
 using Glacier.Notebook.Core.Templates;
 using Glacier.Plot.Core;
@@ -82,12 +84,39 @@ public class NotebookBenchmarks
     }
 
     [Benchmark]
+    public async Task<bool> SqlCteWindowParameterized()
+    {
+        _warmKernel.Session.Set("minPrice", 50200.0);
+        var res = await _warmKernel.ExecuteSqlAsync(
+            "WITH high AS (SELECT id, symbol, price FROM benchDf WHERE price >= @minPrice) " +
+            "SELECT id, symbol, price, RANK() OVER (ORDER BY price DESC) AS rk FROM high;");
+        return res.Success;
+    }
+
+    [Benchmark]
+    public NotebookDependencyGraph ReactiveDagAnalyze()
+        => CellDependencyAnalyzer.Analyze(_sampleDoc);
+
+    [Benchmark]
+    public int RoslynCompletionsAndDiagnostics()
+    {
+        var cellId = _sampleDoc.Cells[1].Id;
+        var items = RoslynLanguageService.GetCompletions(_sampleDoc, cellId, "trades.", 7);
+        var diags = RoslynLanguageService.GetDiagnostics(_sampleDoc, cellId, _sampleDoc.Cells[1].Source);
+        return items.Count + diags.Count;
+    }
+
+    [Benchmark]
     public NotebookOutput FormatDataFrameHtml()
         => RichOutputFormatter.FormatDataFrame(_sampleDf, maxRows: 50);
 
     [Benchmark]
     public NotebookOutput FormatFigureSvg()
         => RichOutputFormatter.FormatFigure(_sampleFig, width: 760, height: 380, preferSvg: true);
+
+    [Benchmark]
+    public NotebookOutput FormatFigureWebp()
+        => RichOutputFormatter.FormatFigure(_sampleFig, PlotOutputFormat.Webp, width: 640, height: 360);
 
     [Benchmark]
     public string RenderMarkdownDocTree()
@@ -133,8 +162,12 @@ public static class Program
             await b.RoslynColdCompileAndExecute();
             await b.RoslynWarmIncrementalExecute();
             await b.SqlQueryOnSessionDataFrame();
+            await b.SqlCteWindowParameterized();
+            b.ReactiveDagAnalyze();
+            b.RoslynCompletionsAndDiagnostics();
             b.FormatDataFrameHtml();
             b.FormatFigureSvg();
+            b.FormatFigureWebp();
             b.RenderMarkdownDocTree();
             b.SerializeGlnb();
             b.DeserializeGlnb();
@@ -144,8 +177,12 @@ public static class Program
             MeasureAsync("RoslynColdCompileAndExecute", 5, b.RoslynColdCompileAndExecute);
             MeasureAsync("RoslynWarmIncrementalExecute", 25, b.RoslynWarmIncrementalExecute);
             MeasureAsync("SqlQueryOnSessionDataFrame (500 rows)", 20, b.SqlQueryOnSessionDataFrame);
+            MeasureAsync("SqlCteWindowParameterized (500 rows)", 20, b.SqlCteWindowParameterized);
+            MeasureSync("ReactiveDagAnalyze (3 cells)", 200, () => b.ReactiveDagAnalyze());
+            MeasureSync("RoslynCompletionsAndDiagnostics", 20, () => b.RoslynCompletionsAndDiagnostics());
             MeasureSync("FormatDataFrameHtml (500 rows, top 50)", 200, () => b.FormatDataFrameHtml());
             MeasureSync("FormatFigureSvg (760x380, 200 pts)", 200, () => b.FormatFigureSvg());
+            MeasureSync("FormatFigureWebp (640x360, 200 pts)", 20, () => b.FormatFigureWebp());
             MeasureSync("RenderMarkdownDocTree", 1000, () => b.RenderMarkdownDocTree());
             MeasureSync("SerializeGlnb", 1000, () => b.SerializeGlnb());
             MeasureSync("DeserializeGlnb", 1000, () => b.DeserializeGlnb());

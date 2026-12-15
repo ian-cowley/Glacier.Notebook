@@ -7,12 +7,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>1.0.0</Version>
+    <Version>2.0.0</Version>
     <ApplicationTitle>Glacier Notebook</ApplicationTitle>
     <ApplicationIcon>wwwroot\app.ico</ApplicationIcon>
     <Authors>Ian Cowley</Authors>
     <Company>Glacier Software</Company>
-    <Description>Pure C# .NET 10 Photino.Blazor interactive notebook IDE powered by Roslyn, Glacier.Polaris, Glacier.Plot, Glacier.Graphics, Glacier.DocTree, and Glacier.Sql.</Description>
+    <Description>Pure C# .NET 10 Photino.Blazor interactive notebook IDE powered by Roslyn, reactive DAG execution, inline IntelliSense, interactive widgets, and the Glacier v2.0.0 ecosystem.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
 

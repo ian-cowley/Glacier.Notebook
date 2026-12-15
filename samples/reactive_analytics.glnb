@@ -1,0 +1,37 @@
+{
+  "Id": "sample-reactive-analytics",
+  "Title": "Reactive Analytics Workflow (v2.0.0)",
+  "FormatVersion": "2.0",
+  "ExecutionMode": "ReactiveDag",
+  "CreatedUtc": "2026-12-15T12:00:00+00:00",
+  "ModifiedUtc": "2026-12-15T12:00:00+00:00",
+  "Metadata": {
+    "ecosystem": "Glacier v2.0.0"
+  },
+  "Cells": [
+    {
+      "Id": "cell-md-intro",
+      "Kind": "Markdown",
+      "Source": "# Reactive Analytics Workflow\n\nUses two-way **Slider** and **Dropdown** widgets with **Glacier.Polaris**, **Glacier.Sql 2.0**, and **Glacier.Plot 2.0**.",
+      "Metadata": {}
+    },
+    {
+      "Id": "cell-cs-controls",
+      "Kind": "CSharp",
+      "Source": "double minScore = Slider(\"minScore\", min: 50, max: 95, step: 5, defaultValue: 75, label: \"Min Score\");\nstring region = Dropdown(\"region\", [\"ALL\", \"US\", \"EU\"], defaultValue: \"ALL\", label: \"Region\");",
+      "Metadata": {}
+    },
+    {
+      "Id": "cell-cs-data",
+      "Kind": "CSharp",
+      "Source": "var metrics = new DataFrame(new ISeries[]\n{\n    new Utf8StringSeries(\"node\", [\"us-east\", \"eu-west\", \"us-west\", \"eu-central\"]),\n    new Utf8StringSeries(\"region\", [\"US\", \"EU\", \"US\", \"EU\"]),\n    new Float64Series(\"score\", [88.5, 92.0, 71.0, 81.5])\n});\nvar fig = new Figure { Title = $\"Node Scores (Filter >= {minScore})\", Theme = PlotTheme.Dark };\nfig.PlotLine([1f, 2f, 3f, 4f], [88.5f, 92.0f, 71.0f, 81.5f], label: region, color: Colors.Cyan);\nDisplay(fig, title: \"Score Trend\");",
+      "Metadata": {}
+    },
+    {
+      "Id": "cell-sql-filter",
+      "Kind": "Sql",
+      "Source": "WITH ranked AS (\n    SELECT node, region, score,\n           RANK() OVER (ORDER BY score DESC) AS rk\n    FROM metrics\n    WHERE score >= @minScore\n)\nSELECT node, region, score, rk FROM ranked ORDER BY rk ASC;",
+      "Metadata": {}
+    }
+  ]
+}

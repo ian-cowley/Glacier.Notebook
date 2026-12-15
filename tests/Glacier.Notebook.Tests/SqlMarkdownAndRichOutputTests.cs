@@ -247,9 +247,9 @@ public sealed class SqlMarkdownAndRichOutputTests : IDisposable
     }
 
     [Fact]
-    public async Task StarterNotebooks_AllFive_ExecuteCleanly_And_UnknownIdFallsBack()
+    public async Task StarterNotebooks_AllSeven_ExecuteCleanly_And_UnknownIdFallsBack()
     {
-        Assert.Equal(5, StarterNotebooks.All.Count);
+        Assert.Equal(7, StarterNotebooks.All.Count);
         var fallback = StarterNotebooks.CreateById("does-not-exist");
         Assert.Contains("Quickstart", fallback.Title);
 
