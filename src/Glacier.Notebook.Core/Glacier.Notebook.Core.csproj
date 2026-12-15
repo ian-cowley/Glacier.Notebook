@@ -6,13 +6,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591;CS8981</NoWarn>
     <PackageId>Glacier.Notebook.Core</PackageId>
-    <Version>1.0.0</Version>
+    <Version>2.0.0</Version>
     <Authors>Ian Cowley</Authors>
     <Company>Glacier Software</Company>
-    <Description>Pure C# .NET 10 Roslyn interactive notebook engine with persistent multi-cell state, native SQL execution via Glacier.Sql, DocTree Markdown rendering, Polaris/Plot/Graphics MIME formatting, and Jupyter .ipynb/.glnb serialization.</Description>
+    <Description>Pure C# .NET 10 Roslyn interactive notebook engine with reactive cell DAG execution, Roslyn completions/QuickInfo/diagnostics, two-way interactive widgets, native SQL execution via Glacier.Sql 2.0, DocTree Markdown rendering, Polaris/Plot/Graphics/Scrape/Vision/ML/Onnx integration, and Jupyter .ipynb/.glnb serialization.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/ian-cowley/Glacier.Notebook</PackageProjectUrl>
     <RepositoryUrl>https://github.com/ian-cowley/Glacier.Notebook</RepositoryUrl>
@@ -56,6 +58,12 @@
 
     <ProjectReference Include="../../../Glacier.Scrape/src/Glacier.Scrape/Glacier.Scrape.csproj" Condition="Exists('../../../Glacier.Scrape/src/Glacier.Scrape/Glacier.Scrape.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
     <PackageReference Include="Glacier.Scrape" Condition="!Exists('../../../Glacier.Scrape/src/Glacier.Scrape/Glacier.Scrape.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
+
+    <ProjectReference Include="../../../Glacier.ML/src/Glacier.ML/Glacier.ML.csproj" Condition="Exists('../../../Glacier.ML/src/Glacier.ML/Glacier.ML.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
+    <PackageReference Include="Glacier.ML" Condition="!Exists('../../../Glacier.ML/src/Glacier.ML/Glacier.ML.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
+
+    <ProjectReference Include="../../../Glacier.Onnx/src/Glacier.Onnx/Glacier.Onnx.csproj" Condition="Exists('../../../Glacier.Onnx/src/Glacier.Onnx/Glacier.Onnx.csproj') and '$(UseLocalProjectReferences)' != 'false'" />
+    <PackageReference Include="Glacier.Onnx" Condition="!Exists('../../../Glacier.Onnx/src/Glacier.Onnx/Glacier.Onnx.csproj') or '$(UseLocalProjectReferences)' == 'false'" />
   </ItemGroup>
 
 </Project>

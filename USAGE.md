@@ -1,10 +1,10 @@
 # Glacier Notebook Usage Guide
 
-This guide provides problem-oriented recipes for running interactive C#, SQL, Markdown, visualization, and serialization workflows in Glacier Notebook.
+This guide provides problem-oriented recipes for running interactive C#, SQL 2.0, Markdown, reactive DAG workflows, Roslyn IntelliSense, interactive widgets, visualization, and serialization in Glacier Notebook 2.0.
+
+See also the consolidated [Usage Manual](docs/manual.md) and [Tutorial 01: Getting Started](docs/tutorials/01_getting_started.md).
 
 ## 1. Run Multi-Cell C# Sessions
-
-**Prerequisites:** Reference `Glacier.Notebook.Core` in your application or open the desktop IDE.
 
 1. Create a `RoslynNotebookKernel` instance.
 2. Run a first cell that declares top-level variables or calls `State.Set`.
@@ -18,38 +18,37 @@ await kernel.ExecuteCSharpAsync("var rate = 0.05; State.Set(\"tag\", \"prod\");"
 var result = await kernel.ExecuteCSharpAsync("Display(rate * 100, \"RatePct\"); State.Get<string>(\"tag\")");
 ```
 
-## 2. Query Polaris DataFrames in SQL Cells
+## 2. Reactive DAG Cascade & Linear Mode
 
-1. Create a `DataFrame` variable in a C# cell.
-2. Switch to an SQL cell or call `ExecuteSqlAsync`.
-3. Reference the C# variable name directly in your `SELECT` statement.
+- Use `await kernel.RunCellReactiveAsync(document, cellId)` in `NotebookExecutionMode.ReactiveDag` to cascade updates topologically to all dependent C# and SQL cells.
+- Use `await kernel.ExecuteDocumentAsync(document)` to resolve out-of-order dependencies or catch `DAG0001` cycles cleanly.
+- Switch `document.ExecutionMode = NotebookExecutionMode.Linear` for isolated single-cell execution.
+
+## 3. Bind Reactive UI Widgets (`Slider`, `Dropdown`, `Toggle`, `TextInput`)
 
 ```csharp
-await kernel.ExecuteCSharpAsync("""
-    var metrics = new DataFrame(new ISeries[]
-    {
-        new Int32Series("id", new[] { 1, 2 }),
-        new Utf8StringSeries("node", new[] { "alpha", "beta" }),
-        new Float64Series("latency_ms", new[] { 1.2, 3.8 })
-    });
-    """);
-
-var sqlResult = await kernel.ExecuteSqlAsync(
-    "SELECT node, latency_ms FROM metrics WHERE latency_ms < 2.0;");
+double cutoff = Slider("cutoff", min: 0, max: 100, step: 5, defaultValue: 25, label: "Cutoff");
+await kernel.UpdateWidgetValueAsync(document, "cutoff", 80.0);
 ```
 
-## 3. Render Glacier.Plot Figures Inline
+## 4. Query Polaris DataFrames with Glacier.Sql 2.0
 
-1. Build a `Figure` and add series via `PlotLine`, `PlotScatter`, or `PlotBars`.
-2. Pass the `Figure` to `Display(fig)` inside a C# cell.
-3. Read `NotebookMimeTypes.ImageSvg` from `CellExecutionResult.Outputs`.
+```sql
+WITH ranked AS (
+    SELECT symbol, notional, RANK() OVER (ORDER BY notional DESC) AS rk
+    FROM trades
+    WHERE notional >= @cutoff
+)
+SELECT symbol, notional, rk FROM ranked;
+```
 
-## 4. Import and Export Jupyter `.ipynb` Files
+## 5. Render Glacier.Plot 2.0 Figures & Media Codecs
 
-1. Call `NotebookSerializer.ExportIpynb(document)` to produce nbformat 4.5 JSON.
-2. Call `NotebookSerializer.ImportIpynb(json)` or `DeserializeAuto(json, fileName)` to load `.ipynb` or `.glnb` files.
+1. Build a `Figure` and add line, scatter, bar, candlestick, contour, or 3D surface series.
+2. Pass `Figure` to `Display(fig)` for inline SVG, or `RichOutputFormatter.FormatFigure(fig, PlotOutputFormat.Webp)` / `PlotOutputFormat.Jpeg` for raster WebP/JPEG outputs.
 
-## 5. Restart the Kernel Cleanly
+## 6. Import, Export & Restart Cleanly
 
-1. Click **Restart Kernel** in the desktop toolbar, or call `await kernel.RestartAsync()`.
-2. Confirm that `Session.CaptureSnapshots()` is empty and execution numbers reset to `[1]`.
+1. Call `NotebookSerializer.ExportIpynb(document)` / `ImportIpynb(json)` for Jupyter nbformat `4.5`.
+2. Call `NotebookSerializer.SerializeGlnb(document)` / `DeserializeAuto(json, fileName)` for `.glnb`.
+3. Call `await kernel.RestartAsync()` to unload the collectible `AssemblyLoadContext` and clear session state.

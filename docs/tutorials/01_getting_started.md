@@ -1,6 +1,6 @@
-# Tutorial: Getting Started with Glacier Notebook
+# Tutorial: Getting Started with Glacier Notebook 2.0
 
-This tutorial walks through creating, running, and exporting your first Glacier Notebook session in under 10 minutes.
+This tutorial walks through creating, running, and exporting your first reactive Glacier Notebook 2.0 session in under 10 minutes.
 
 ## Prerequisites
 
@@ -16,26 +16,22 @@ This tutorial walks through creating, running, and exporting your first Glacier 
 dotnet run --project src/Glacier.Notebook.App/Glacier.Notebook.App.csproj -c Release
 ```
 
-The window opens with the **01. Quickstart: C# Cells & Variables** starter notebook loaded.
+The window opens with the **01. Quickstart: C# Cells & Variables** starter notebook loaded in **Reactive DAG** mode.
 
-## Step 2: Run the Quickstart Cells
+## Step 2: Run Cells & Inspect Roslyn IntelliSense
 
-1. Click the first C# cell in the main canvas.
-2. Press `Shift+Enter` to compile and execute the cell.
-3. Inspect the `[1]` execution badge and millisecond telemetry pill beside the cell selector.
-4. Look at the **Variable Inspector** in the left sidebar to verify `project`, `majorVersion`, `latenciesMs`, and `sessionTag`.
-5. Press `Shift+Enter` on the second C# cell to display the formatted summary dictionary.
+1. Click the first C# cell in the main canvas and press `Shift+Enter` to compile, execute, and advance.
+2. Inspect the `[1]` execution badge and millisecond telemetry pill beside the cell selector, plus live entries in the **Variable Inspector** sidebar.
+3. Type `latenciesMs.` in a C# cell or press `Ctrl+Space` to open Roslyn IntelliSense completions over prior cells, or press `Ctrl+I` for Hover QuickInfo.
 
-## Step 3: Add a SQL Cell
+## Step 3: Explore Reactive Widgets & SQL 2.0
 
-1. Click **+ SQL** in the top toolbar.
-2. Open the Help Drawer by pressing `F1` or clicking **?**.
-3. Search for `Polaris` in the Help search box.
-4. Click **Insert Snippet into Cell** on the `Glacier.Polaris DataFrames` card.
-5. Run the inserted C# cell with `Shift+Enter`.
-6. Run the SQL cell below it to query the `sales` table with `SELECT`.
+1. Click **06. Reactive DAG & Interactive Widgets** in the left **Starter Templates** list.
+2. Click **Run All** to evaluate the widgets, `Glacier.Plot 2.0` chart, and `Glacier.Sql 2.0` query in topological order.
+3. Drag the **Frequency (Hz)** slider or switch the **Waveform** dropdown—dependent C#, Plot, and SQL cells re-execute automatically.
+4. Click **Reactive DAG** in the toolbar to switch to **Linear** mode when you prefer isolated single-cell runs.
 
 ## Step 4: Export Your Work
 
-1. Click **Export .glnb** to save native Glacier Notebook JSON.
-2. Click **Export .ipynb** to save a Jupyter nbformat 4.5 file for external sharing.
+1. Click **Export .glnb** to save native Glacier Notebook `2.0` JSON.
+2. Click **Export .ipynb** to save a Jupyter nbformat `4.5` file for external sharing.

@@ -4,7 +4,7 @@
 
 ## 1. Introduction and Goals
 
-Glacier Notebook provides a pure C# .NET 10 interactive Roslyn notebook engine and Photino.Blazor desktop IDE. It closes the Jupyter Notebook gap by compiling C# cells incrementally, querying `Glacier.Polaris` tables with `Glacier.Sql`, rendering `Glacier.Plot` figures, and exchanging `.ipynb` (v4.5) files with zero Python dependencies.
+Glacier Notebook 2.0 provides a pure C# .NET 10 interactive Roslyn notebook engine and Photino.Blazor desktop IDE. It compiles C# cells incrementally, schedules reactive dependency DAG cascades across C# and `Glacier.Sql 2.0` cells, surfaces Roslyn completions/QuickInfo/diagnostics, binds two-way interactive UI widgets, and integrates `Glacier.Polaris`, `Glacier.Plot 2.0`, `Glacier.Graphics 2.0`, `Glacier.DocTree`, `Glacier.Scrape 2.0`, `Glacier.Vision 2.0`, `Glacier.ML 2.0`, and `Glacier.Onnx 2.0` with `.ipynb` (v4.5) interoperability.
 
 | Priority | Quality Goal | Architectural Mechanism |
 | :--- | :--- | :--- |
@@ -21,14 +21,14 @@ Glacier Notebook provides a pure C# .NET 10 interactive Roslyn notebook engine a
 
 ## 2. Architecture Constraints
 
-- **Runtime and Language:** Pure C# .NET 10 with `<Nullable>enable</Nullable>`, `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>`, and `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`.
+- **Runtime and Language:** Pure C# .NET 10 with `<Nullable>enable</Nullable>`, `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>`, `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, and `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>` + `<EnableAotAnalyzer>true</EnableAotAnalyzer>` on `Glacier.Notebook.Core` (with Roslyn dynamic script emit/load/capture cleanly scoped to the `RoslynNotebookKernel` boundary).
 - **Package Policy:** Central Package Management (`ManagePackageVersionsCentrally=true`) using only approved packages already present in root `Directory.Packages.props`.
 - **Desktop Security Boundary:** Zero JS `eval`, strict 4-variable hex allowlist in `NotebookThemeService`, and HTML-encoded Markdown and table outputs.
 - **Target Platforms:** Windows 11 x64, Linux Ubuntu 24.04 x64, and macOS ARM64.
 
 ## 3. Context and Scope
 
-Glacier Notebook connects interactive users to five core Glacier suites (`Glacier.Polaris`, `Glacier.Sql`, `Glacier.Plot`, `Glacier.Graphics`, and `Glacier.DocTree`) and external Jupyter `.ipynb` tools.
+Glacier Notebook 2.0 connects interactive users to the Glacier v2.0.0 ecosystem (`Glacier.Polaris`, `Glacier.Sql 2.0`, `Glacier.Plot 2.0`, `Glacier.Graphics 2.0`, `Glacier.DocTree`, `Glacier.Scrape 2.0`, `Glacier.Vision 2.0`, `Glacier.ML 2.0`, `Glacier.Onnx 2.0`) and external Jupyter `.ipynb` tools.
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {
@@ -63,9 +63,12 @@ flowchart TD
 ## 4. Solution Strategy
 
 - **Chained Roslyn Script Compilation:** `RoslynNotebookKernel` compiles each C# cell via `CSharpCompilation.CreateScriptCompilation` against the previous compilation so top-level variables, records, and functions persist naturally.
-- **Pooled PE Emission:** A `ConcurrentBag<MemoryStream>` pool reuses PE assembly emit buffers during repeated cell runs.
-- **Automatic SQL Catalog Bridge:** `SqlCellExecutor` reads active `DataFrame` variables from `NotebookSessionState` and updates an isolated `CatalogManager` before running SQL statements.
-- **Source-Generated Serialization:** `NotebookJsonContext` generates serialization metadata at compile time for `.glnb` and Jupyter `.ipynb` v4.5 payloads.
+- **Reactive DAG Scheduler (`CellDependencyAnalyzer`):** Extracts C# symbol definitions/mutations/references and SQL `FROM`/`JOIN`/`@param` references into a directed acyclic graph with Kahn topological sorting, `DAG0001` cycle detection, automatic downstream cascade, and opt-in `Linear` execution mode.
+- **Roslyn IntelliSense (`RoslynLanguageService`):** Speculatively compiles cumulative prior/upstream cells using `Microsoft.CodeAnalysis.CSharp` to return lexical/dot completions, Hover QuickInfo tooltips, and inline C#/SQL diagnostics without emitting IL.
+- **Two-Way Reactive Widgets (`NotebookWidgetModels`):** `Slider`, `Dropdown`, `Toggle`, and `TextInput` helpers bind directly to `NotebookSessionState`, emit `application/vnd.glacier.widget+json`, and trigger topological cascades when adjusted in the UI.
+- **Pooled PE Emission & Collectible Unload:** A `ConcurrentBag<MemoryStream>` pool reuses PE assembly emit buffers during repeated cell runs inside a collectible `NotebookAssemblyLoadContext`.
+- **Automatic SQL 2.0 Catalog & Parameter Bridge:** `SqlCellExecutor` syncs active `DataFrame` variables and scalar parameters (`@name`/`$name`) into `Glacier.Sql 2.0` (`CTEs`, window functions, external file query guards) before executing SQL statements.
+- **Source-Generated Serialization:** `NotebookJsonContext` and `NotebookWidgetJsonContext` generate serialization metadata at compile time for `.glnb` (`1.0`/`2.0`) and Jupyter `.ipynb` v4.5 payloads (including JPEG, WebP, SVG, PNG, HTML, and widget MIME types).
 
 ## 5. Building Block View
 
@@ -219,15 +222,20 @@ classDiagram
 - **ADR-002: Mirror Submission Fields into `NotebookSessionState`.** Reflecting emitted submission fields exposes top-level C# variables to both the live Variable Inspector and `SqlCellExecutor` without forcing users into manual `State.Set` calls.
 - **ADR-003: Prefer Inline SVG for `Glacier.Plot` Outputs.** Rendering figures via `SvgGraphicsCanvas` produces crisp resolution-independent charts while keeping `RenderGlacierPng` available for raster framebuffers.
 
+- **ADR-004: Pure `Microsoft.CodeAnalysis.CSharp` Language Service.** Using speculative `CSharpCompilation.CreateScriptCompilation` + `SemanticModel` directly avoids external Roslyn Workspace dependencies while delivering completions, QuickInfo, and inline diagnostics across prior and upstream cells.
+- **ADR-005: Deterministic Topological Cascade with Opt-In Linear Mode.** `CellDependencyAnalyzer` uses Kahn topological ordering with document-order tie-breaking so reactive updates remain deterministic and cycle-checked (`DAG0001`), while preserving `NotebookExecutionMode.Linear` for sequential workflows.
+
 ## 10. Quality Requirements
 
 | Quality Metric | Verification Target | Automated Verification |
 | :--- | :--- | :--- |
 | Multi-cell variable continuity | C# variables and records persist across cells | `RoslynKernelTests` |
-| Diagnostic accuracy | Exact 1-based line and column positions | `RoslynKernelTests` |
-| Polaris + SQL interoperability | C# `DataFrame` queried directly by SQL | `SqlMarkdownAndRichOutputTests` |
-| Jupyter `.ipynb` fidelity | Round-trip nbformat 4.5 import and export | `NotebookSerializerTests` |
-| Desktop UI & Help integrity | Cell editing, themes, Variable Inspector, Help Drawer | `NotebookUiTests` (`bunit`) |
+| Reactive DAG & cycle safety | Topological cascades, out-of-order resolution, `DAG0001` cycles | `V2UpgradeTests` |
+| Roslyn IntelliSense & SQL diagnostics | Completions, QuickInfo, and inline `CS*`/`SQL0001` diagnostics | `V2UpgradeTests` |
+| Two-way reactive widgets | `Slider`/`Dropdown`/`Toggle`/`TextInput` state binding & cascade | `V2UpgradeTests` |
+| Ecosystem v2.0.0 & `.glnb` fidelity | `Sql 2.0`, `Plot 2.0`, `Graphics 2.0`, `Scrape 2.0`, `Vision 2.0`, `ML 2.0`, `Onnx 2.0` | `SqlMarkdownAndRichOutputTests`, `V2UpgradeTests` |
+| Jupyter `.ipynb` fidelity | Round-trip nbformat 4.5 import and export | `NotebookSerializerTests`, `V2UpgradeTests` |
+| Desktop UI & Help integrity | Cell editing, widgets, IntelliSense, themes, Help Drawer | `NotebookUiTests`, `V2UpgradeTests` (`bunit`) |
 
 ## 11. Risks and Technical Debt
 

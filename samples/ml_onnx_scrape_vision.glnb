@@ -1,0 +1,37 @@
+{
+  "Id": "sample-ml-onnx-scrape-vision",
+  "Title": "ML + ONNX + Scrape + Vision Workflow (v2.0.0)",
+  "FormatVersion": "2.0",
+  "ExecutionMode": "ReactiveDag",
+  "CreatedUtc": "2026-12-15T12:00:00+00:00",
+  "ModifiedUtc": "2026-12-15T12:00:00+00:00",
+  "Metadata": {
+    "ecosystem": "Glacier v2.0.0"
+  },
+  "Cells": [
+    {
+      "Id": "cell-md-overview",
+      "Kind": "Markdown",
+      "Source": "# Cross-Suite AI & Ingestion Workflow\n\nCombines **Glacier.Scrape 2.0**, **Glacier.ML 2.0**, **Glacier.Onnx 2.0**, **Glacier.Vision 2.0**, and **Glacier.Graphics 2.0**.",
+      "Metadata": {}
+    },
+    {
+      "Id": "cell-cs-scrape",
+      "Kind": "CSharp",
+      "Source": "var html = CompactHtmlDocument.Parse(\"<html><body><article><h1>Telemetry</h1><p>Pure C# extraction.</p></article></body></html>\");\nvar md = HtmlToMarkdownConverter.ConvertWithMetadata(html);\nDisplay(md, title: \"Scrape 2.0 Markdown\");",
+      "Metadata": {}
+    },
+    {
+      "Id": "cell-cs-ml-onnx",
+      "Kind": "CSharp",
+      "Source": "var fm = new FeatureMatrix(new float[] { 0.1f, 0.2f, 0.9f, 0.8f, 0.2f, 0.85f, 0.85f, 0.15f }, 4, 2, [\"a\", \"b\"]);\nvar clf = new FastGradientBoostedClassifier(nEstimators: 8, maxDepth: 2, numLeaves: 4, minChildSamples: 1);\nclf.Fit(fm, new float[] { 0f, 1f, 0f, 1f });\nvar shap = new TreeShapExplainer(clf);\nvar attr = new double[2];\nshap.ExplainRow(new float[] { 0.9f, 0.8f }, attr);\n\nstring summary;\nusing (var graph = new GlacierGraph { Name = \"id_relu\" })\n{\n    graph.Inputs.Add(new GlacierValueInfo { Name = \"x\", DataType = GlacierDataType.Float32, Shape = [1, 2] });\n    graph.Outputs.Add(new GlacierValueInfo { Name = \"y\", DataType = GlacierDataType.Float32, Shape = [1, 2] });\n    var relu = new GlacierNode { Name = \"relu\", OpType = GlacierOpType.Relu };\n    relu.Inputs.Add(\"x\");\n    relu.Outputs.Add(\"y\");\n    graph.Nodes.Add(relu);\n    using (var sess = GraphSession.Compile(graph))\n    {\n        var ws = sess.CreateWorkspace();\n        Span<float> outSpan = stackalloc float[2];\n        sess.Run(new float[] { -1.5f, 2.5f }, outSpan, ws);\n        summary = $\"SHAP={attr[0]:F3}:ONNX={outSpan[1]:F1}\";\n    }\n}\nsummary",
+      "Metadata": {}
+    },
+    {
+      "Id": "cell-cs-vision",
+      "Kind": "CSharp",
+      "Source": "using (var rgb = ProceduralPatterns.CreateCheckerboard(32, 32, tileSize: 8))\n{\n    byte[] webp = ImageCodecBridge.EncodeWebP(rgb.AsReadOnlyView());\n    Display(webp, title: \"Vision 2.0 WebP\");\n}",
+      "Metadata": {}
+    }
+  ]
+}

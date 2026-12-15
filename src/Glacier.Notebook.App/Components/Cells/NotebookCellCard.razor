@@ -1,9 +1,13 @@
 @using System.Globalization
+@using System.Text.Json
+@using Glacier.Notebook.Core.Language
 @using Glacier.Notebook.Core.Models
+@using Glacier.Notebook.Core.Widgets
+@inject IJSRuntime JS
 @namespace Glacier.Notebook.App.Components.Cells
 
 <article id="cell-@Cell.Id"
-         class="gn-cell @(IsActive ? "active" : "") @(Cell.IsRunning ? "running" : "")"
+         class="gn-cell @(IsActive ? "active" : "") @(Cell.IsRunning ? "running" : "") @(Cell.IsStale ? "stale" : "")"
          data-testid="notebook-cell-@Cell.Id"
          data-cell-kind="@Cell.Kind.ToString().ToLowerInvariant()"
          @onclick="() => OnSelect.InvokeAsync(Cell.Id)">
@@ -52,9 +56,45 @@
                         @(Cell.LastResult.Success ? "OK" : "ERR") · @Cell.LastResult.ElapsedMs.ToString("F2", CultureInfo.InvariantCulture) ms · @FormatBytes(Cell.LastResult.AllocatedBytes)
                     </span>
                 }
+
+                @if (ExecutionMode == NotebookExecutionMode.ReactiveDag && DependencyNode is not null)
+                {
+                    if (DependencyNode.InCycle)
+                    {
+                        <span class="gn-dag-pill cycle" data-testid="cell-dag-pill-@Cell.Id" title="Circular dependency detected">
+                            Cycle
+                        </span>
+                    }
+                    else if (DependencyNode.UpstreamCellIds.Count > 0 || DependencyNode.DownstreamCellIds.Count > 0)
+                    {
+                        <span class="gn-dag-pill" data-testid="cell-dag-pill-@Cell.Id"
+                              title="Upstream inputs: @DependencyNode.UpstreamCellIds.Count, Downstream dependents: @DependencyNode.DownstreamCellIds.Count">
+                            In @DependencyNode.UpstreamCellIds.Count · Out @DependencyNode.DownstreamCellIds.Count
+                        </span>
+                    }
+                }
+
+                @if (Cell.IsStale)
+                {
+                    <span class="gn-dag-pill stale" data-testid="cell-stale-pill-@Cell.Id">Stale</span>
+                }
             </div>
 
             <div class="gn-cell-actions">
+                @if (Cell.Kind is CellKind.CSharp or CellKind.Sql)
+                {
+                    <button type="button"
+                            class="gn-icon-btn"
+                            data-testid="cell-intellisense-btn-@Cell.Id"
+                            title="Show completions (Ctrl+Space)"
+                            aria-label="Show IntelliSense completions"
+                            @onclick:stopPropagation="true"
+                            @onclick="TriggerCompletionsFromToolbarAsync">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                            <path d="M5 4L2 8l3 4M11 4l3 4-3 4M9 3l-2 10" />
+                        </svg>
+                    </button>
+                }
                 <button type="button"
                         class="gn-icon-btn"
                         data-testid="cell-up-btn-@Cell.Id"
@@ -118,14 +158,66 @@
             </div>
         </div>
 
-        <textarea class="gn-cell-editor"
-                  data-testid="cell-editor-@Cell.Id"
-                  spellcheck="false"
-                  rows="@EstimateRows(Cell.Source)"
-                  placeholder="@GetPlaceholder(Cell.Kind)"
-                  value="@Cell.Source"
-                  @oninput="HandleSourceInput"
-                  @onfocus="() => OnSelect.InvokeAsync(Cell.Id)"></textarea>
+        <div class="gn-editor-wrap">
+            <textarea id="editor-@Cell.Id"
+                      class="gn-cell-editor @(_liveDiagnostics.Any(static d => d.Severity == "Error") ? "has-errors" : "")"
+                      data-testid="cell-editor-@Cell.Id"
+                      spellcheck="false"
+                      rows="@EstimateRows(Cell.Source)"
+                      placeholder="@GetPlaceholder(Cell.Kind)"
+                      value="@Cell.Source"
+                      @oninput="HandleSourceInputAsync"
+                      @onkeydown="HandleEditorKeyDownAsync"
+                      @onfocus="() => OnSelect.InvokeAsync(Cell.Id)"></textarea>
+
+            @if (_quickInfo is not null)
+            {
+                <div class="gn-quickinfo-popover" data-testid="cell-quickinfo-@Cell.Id" role="status">
+                    <div class="gn-quickinfo-header">
+                        <span class="gn-pill">@_quickInfo.Kind</span>
+                        <code>@_quickInfo.Signature</code>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_quickInfo.Documentation))
+                    {
+                        <div class="gn-quickinfo-doc">@_quickInfo.Documentation</div>
+                    }
+                </div>
+            }
+
+            @if (_completions.Count > 0)
+            {
+                <div class="gn-completion-menu" data-testid="cell-completion-menu-@Cell.Id" role="listbox" aria-label="Roslyn completions">
+                    @for (int idx = 0; idx < _completions.Count; idx++)
+                    {
+                        var item = _completions[idx];
+                        bool selected = idx == _selectedCompletionIndex;
+                        <button type="button"
+                                class="gn-completion-item @(selected ? "selected" : "")"
+                                data-testid="completion-item-@Cell.Id-@idx"
+                                @onclick:stopPropagation="true"
+                                @onclick="() => ApplyCompletionAsync(item)">
+                            <span class="gn-completion-kind">@item.Kind</span>
+                            <span class="gn-completion-label">@item.Label</span>
+                            <span class="gn-completion-detail">@item.Detail</span>
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+
+        @if (_liveDiagnostics.Count > 0)
+        {
+            <div class="gn-live-diag-bar" data-testid="cell-live-diagnostics-@Cell.Id">
+                @foreach (var diag in _liveDiagnostics.Take(4))
+                {
+                    <div class="gn-diag-item @(diag.Severity.Equals("Error", StringComparison.OrdinalIgnoreCase) ? "error" : "warn")">
+                        <span class="gn-diag-loc">L@(diag.StartLine):C@(diag.StartColumn)</span>
+                        <span class="gn-diag-id">@diag.Id</span>
+                        <span>@diag.Message</span>
+                    </div>
+                }
+            </div>
+        }
 
         @if (Cell.LastResult is not null)
         {
@@ -152,14 +244,108 @@
                 @foreach (var output in Cell.LastResult.Outputs)
                 {
                     <div class="gn-mime-block" data-mime="@output.MimeType">
-                        @if (output.MimeType == NotebookMimeTypes.ImagePngBase64)
+                        @if (output.MimeType == NotebookMimeTypes.GlacierWidgetJson)
+                        {
+                            var widget = TryParseWidget(output.Content);
+                            if (widget is not null)
+                            {
+                                <div class="gn-widget-card" data-testid="widget-@widget.VariableName" @onclick:stopPropagation="true">
+                                    <label class="gn-widget-label" for="widget-ctrl-@Cell.Id-@widget.VariableName">
+                                        <span>@widget.Label</span>
+                                        <span class="gn-widget-meta">@widget.VariableName</span>
+                                    </label>
+                                    @if (widget.Kind == NotebookWidgetKind.Slider)
+                                    {
+                                        <div class="gn-widget-slider-row">
+                                            <input id="widget-ctrl-@Cell.Id-@widget.VariableName"
+                                                   type="range"
+                                                   class="gn-widget-range"
+                                                   data-testid="widget-input-@widget.VariableName"
+                                                   aria-label="@widget.Label"
+                                                   min="@widget.Min.ToString(CultureInfo.InvariantCulture)"
+                                                   max="@widget.Max.ToString(CultureInfo.InvariantCulture)"
+                                                   step="@widget.Step.ToString(CultureInfo.InvariantCulture)"
+                                                   value="@((widget.NumericValue ?? widget.Min).ToString(CultureInfo.InvariantCulture))"
+                                                   @onchange="e => HandleSliderChangeAsync(widget, e)" />
+                                            <span class="gn-widget-val" data-testid="widget-value-@widget.VariableName">
+                                                @((widget.NumericValue ?? widget.Min).ToString("G6", CultureInfo.InvariantCulture))
+                                            </span>
+                                        </div>
+                                    }
+                                    else if (widget.Kind == NotebookWidgetKind.Dropdown)
+                                    {
+                                        <select id="widget-ctrl-@Cell.Id-@widget.VariableName"
+                                                class="gn-widget-select"
+                                                data-testid="widget-input-@widget.VariableName"
+                                                aria-label="@widget.Label"
+                                                value="@(widget.StringValue ?? string.Empty)"
+                                                @onchange="e => OnWidgetChanged.InvokeAsync((widget.VariableName, e.Value?.ToString() ?? string.Empty))">
+                                            @if (widget.Options is not null)
+                                            {
+                                                @foreach (var opt in widget.Options)
+                                                {
+                                                    <option value="@opt">@opt</option>
+                                                }
+                                            }
+                                        </select>
+                                    }
+                                    else if (widget.Kind == NotebookWidgetKind.Toggle)
+                                    {
+                                        <label class="gn-widget-toggle-row">
+                                            <input id="widget-ctrl-@Cell.Id-@widget.VariableName"
+                                                   type="checkbox"
+                                                   role="switch"
+                                                   data-testid="widget-input-@widget.VariableName"
+                                                   aria-label="@widget.Label"
+                                                   checked="@(widget.BoolValue == true)"
+                                                   @onchange="e => OnWidgetChanged.InvokeAsync((widget.VariableName, e.Value is bool b && b))" />
+                                            <span class="gn-widget-val" data-testid="widget-value-@widget.VariableName">
+                                                @((widget.BoolValue == true) ? "Enabled" : "Disabled")
+                                            </span>
+                                        </label>
+                                    }
+                                    else
+                                    {
+                                        <input id="widget-ctrl-@Cell.Id-@widget.VariableName"
+                                               type="text"
+                                               class="gn-widget-text"
+                                               data-testid="widget-input-@widget.VariableName"
+                                               aria-label="@widget.Label"
+                                               placeholder="@(widget.InputHint ?? string.Empty)"
+                                               value="@(widget.StringValue ?? string.Empty)"
+                                               @onchange="e => OnWidgetChanged.InvokeAsync((widget.VariableName, e.Value?.ToString() ?? string.Empty))" />
+                                    }
+                                </div>
+                            }
+                        }
+                        else if (output.MimeType == NotebookMimeTypes.ImagePngBase64)
                         {
                             <div class="gn-plot-frame">
                                 @if (!string.IsNullOrWhiteSpace(output.Title))
                                 {
                                     <div class="gn-output-title">@output.Title</div>
                                 }
-                                <img class="gn-png-img" src="data:image/png;base64,@output.Content" alt="@(output.Title ?? "Notebook raster image")" />
+                                <img class="gn-png-img" src="data:image/png;base64,@output.Content" alt="@(output.Title ?? "Notebook PNG image")" />
+                            </div>
+                        }
+                        else if (output.MimeType == NotebookMimeTypes.ImageJpegBase64)
+                        {
+                            <div class="gn-plot-frame">
+                                @if (!string.IsNullOrWhiteSpace(output.Title))
+                                {
+                                    <div class="gn-output-title">@output.Title</div>
+                                }
+                                <img class="gn-png-img" src="data:image/jpeg;base64,@output.Content" alt="@(output.Title ?? "Notebook JPEG image")" />
+                            </div>
+                        }
+                        else if (output.MimeType == NotebookMimeTypes.ImageWebpBase64)
+                        {
+                            <div class="gn-plot-frame">
+                                @if (!string.IsNullOrWhiteSpace(output.Title))
+                                {
+                                    <div class="gn-output-title">@output.Title</div>
+                                }
+                                <img class="gn-png-img" src="data:image/webp;base64,@output.Content" alt="@(output.Title ?? "Notebook WebP image")" />
                             </div>
                         }
                         else if (output.MimeType == NotebookMimeTypes.ImageSvg)
@@ -203,6 +389,8 @@
     [Parameter] public bool IsActive { get; set; }
     [Parameter] public bool IsFirst { get; set; }
     [Parameter] public bool IsLast { get; set; }
+    [Parameter] public NotebookExecutionMode ExecutionMode { get; set; } = NotebookExecutionMode.ReactiveDag;
+    [Parameter] public CellDependencyNode? DependencyNode { get; set; }
 
     [Parameter] public EventCallback<string> OnSelect { get; set; }
     [Parameter] public EventCallback<string> OnRun { get; set; }
@@ -213,16 +401,145 @@
     [Parameter] public EventCallback<string> OnAddBelow { get; set; }
     [Parameter] public EventCallback<string> OnClearOutput { get; set; }
     [Parameter] public EventCallback<string> OnDelete { get; set; }
+    [Parameter] public EventCallback<(string VariableName, object? Value)> OnWidgetChanged { get; set; }
 
-    private Task HandleSourceInput(ChangeEventArgs e)
-        => OnSourceChanged.InvokeAsync((Cell.Id, e.Value?.ToString() ?? string.Empty));
+    [Parameter] public Func<(string CellId, string Source, int CaretOffset), Task<IReadOnlyList<NotebookCompletionItem>>>? RequestCompletions { get; set; }
+    [Parameter] public Func<(string CellId, string Source, int CaretOffset), Task<NotebookQuickInfo?>>? RequestQuickInfo { get; set; }
+    [Parameter] public Func<(string CellId, string Source), Task<IReadOnlyList<CellDiagnostic>>>? RequestLiveDiagnostics { get; set; }
+
+    private IReadOnlyList<NotebookCompletionItem> _completions = Array.Empty<NotebookCompletionItem>();
+    private NotebookQuickInfo? _quickInfo;
+    private IReadOnlyList<CellDiagnostic> _liveDiagnostics = Array.Empty<CellDiagnostic>();
+    private int _selectedCompletionIndex;
+    private int _lastCaretOffset;
+
+    private async Task HandleSourceInputAsync(ChangeEventArgs e)
+    {
+        string next = e.Value?.ToString() ?? string.Empty;
+        await OnSourceChanged.InvokeAsync((Cell.Id, next));
+        _quickInfo = null;
+        if (RequestLiveDiagnostics is not null && Cell.Kind is CellKind.CSharp or CellKind.Sql)
+        {
+            _liveDiagnostics = await RequestLiveDiagnostics((Cell.Id, next));
+        }
+        else
+        {
+            _liveDiagnostics = Array.Empty<CellDiagnostic>();
+        }
+    }
+
+    private async Task HandleEditorKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.CtrlKey && (e.Code == "Space" || e.Key == " "))
+        {
+            await OpenCompletionsAsync();
+            return;
+        }
+
+        if (e.Key == "." && Cell.Kind == CellKind.CSharp)
+        {
+            await OpenCompletionsAsync();
+            return;
+        }
+
+        if (e.CtrlKey && (e.Key == "i" || e.Key == "I") && RequestQuickInfo is not null)
+        {
+            int caret = await GetCaretOffsetSafeAsync();
+            _quickInfo = await RequestQuickInfo((Cell.Id, Cell.Source, caret));
+            return;
+        }
+
+        if (_completions.Count > 0)
+        {
+            if (e.Key == "Escape")
+            {
+                _completions = Array.Empty<NotebookCompletionItem>();
+                return;
+            }
+            if (e.Key == "ArrowDown")
+            {
+                _selectedCompletionIndex = (_selectedCompletionIndex + 1) % _completions.Count;
+                return;
+            }
+            if (e.Key == "ArrowUp")
+            {
+                _selectedCompletionIndex = (_selectedCompletionIndex - 1 + _completions.Count) % _completions.Count;
+                return;
+            }
+            if (e.Key is "Tab" or "Enter" && !e.ShiftKey && !e.CtrlKey)
+            {
+                await ApplyCompletionAsync(_completions[_selectedCompletionIndex]);
+                return;
+            }
+        }
+        else if (e.Key == "Escape")
+        {
+            _quickInfo = null;
+        }
+    }
+
+    private Task TriggerCompletionsFromToolbarAsync() => OpenCompletionsAsync();
+
+    private async Task OpenCompletionsAsync()
+    {
+        if (RequestCompletions is null) return;
+        _lastCaretOffset = await GetCaretOffsetSafeAsync();
+        _completions = await RequestCompletions((Cell.Id, Cell.Source, _lastCaretOffset));
+        _selectedCompletionIndex = 0;
+    }
+
+    private async Task ApplyCompletionAsync(NotebookCompletionItem item)
+    {
+        string source = Cell.Source ?? string.Empty;
+        int pos = Math.Clamp(_lastCaretOffset, 0, source.Length);
+        int start = pos;
+        while (start > 0 && (char.IsLetterOrDigit(source[start - 1]) || source[start - 1] == '_'))
+            start--;
+
+        string insert = item.InsertText ?? item.Label;
+        string updated = source[..start] + insert + source[pos..];
+        _completions = Array.Empty<NotebookCompletionItem>();
+        await OnSourceChanged.InvokeAsync((Cell.Id, updated));
+        try
+        {
+            await JS.InvokeVoidAsync("glacierNotebook.setEditorValueAndCaret", $"editor-{Cell.Id}", updated, start + insert.Length);
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task<int> GetCaretOffsetSafeAsync()
+    {
+        try
+        {
+            return await JS.InvokeAsync<int>("glacierNotebook.getCaretOffset", $"editor-{Cell.Id}");
+        }
+        catch
+        {
+            return Cell.Source?.Length ?? 0;
+        }
+    }
 
     private Task HandleKindChanged(ChangeEventArgs e)
     {
+        _completions = Array.Empty<NotebookCompletionItem>();
+        _quickInfo = null;
+        _liveDiagnostics = Array.Empty<CellDiagnostic>();
         if (Enum.TryParse<CellKind>(e.Value?.ToString(), out var kind))
             return OnKindChanged.InvokeAsync((Cell.Id, kind));
         return Task.CompletedTask;
     }
+
+    private Task HandleSliderChangeAsync(NotebookWidgetDefinition widget, ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double val))
+            return OnWidgetChanged.InvokeAsync((widget.VariableName, val));
+        return Task.CompletedTask;
+    }
+
+    private static NotebookWidgetDefinition? TryParseWidget(string json)
+        => NotebookWidgetDefinition.TryFromJson(json);
 
     private static int EstimateRows(string source)
     {
@@ -237,9 +554,9 @@
 
     private static string GetPlaceholder(CellKind kind) => kind switch
     {
-        CellKind.Sql => "-- Write SQL query against any Polaris DataFrame in session...",
+        CellKind.Sql => "-- Write SQL 2.0 query (CTEs, windows, @parameters) against session DataFrames...",
         CellKind.Markdown => "# Write Markdown notes rendered via Glacier.DocTree...",
-        _ => "// Write .NET 10 C# statements or expressions (Shift+Enter to run)..."
+        _ => "// Write .NET 10 C# statements or expressions (Shift+Enter to run, Ctrl+Space for completions)..."
     };
 
     private static string FormatBytes(long bytes)

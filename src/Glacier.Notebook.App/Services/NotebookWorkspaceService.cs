@@ -6,7 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Glacier.Notebook.Core.Format;
 using Glacier.Notebook.Core.Kernel;
+using Glacier.Notebook.Core.Language;
 using Glacier.Notebook.Core.Models;
+using Glacier.Notebook.Core.Reactivity;
 using Glacier.Notebook.Core.Templates;
 
 namespace Glacier.Notebook.App.Services;
@@ -19,6 +21,7 @@ public sealed class NotebookWorkspaceService : IDisposable
 {
     private readonly RoslynNotebookKernel _kernel = new();
     private readonly List<NotebookDocument> _openNotebooks = new();
+    private NotebookDependencyGraph _dependencyGraph = new(Array.Empty<CellDependencyNode>(), Array.Empty<string>(), Array.Empty<IReadOnlyList<string>>());
     private bool _disposed;
 
     public NotebookWorkspaceService()
@@ -27,6 +30,7 @@ public sealed class NotebookWorkspaceService : IDisposable
         _openNotebooks.Add(initial);
         ActiveNotebook = initial;
         ActiveCellId = initial.Cells.FirstOrDefault()?.Id;
+        RefreshDependencyGraph();
     }
 
     public event Action? OnStateChanged;
@@ -41,6 +45,8 @@ public sealed class NotebookWorkspaceService : IDisposable
     public int EditorFontSizePx { get; private set; } = 14;
     public bool IsHelpDrawerOpen { get; private set; }
     public bool IsExecutingAll { get; private set; }
+    public NotebookExecutionMode ExecutionMode => ActiveNotebook.ExecutionMode;
+    public NotebookDependencyGraph DependencyGraph => _dependencyGraph;
     public string? StatusMessage { get; private set; }
     public bool StatusIsError { get; private set; }
     public int ExecutionCounter => _kernel.ExecutionCounter;
@@ -48,12 +54,33 @@ public sealed class NotebookWorkspaceService : IDisposable
     public NotebookCell? ActiveCell =>
         ActiveNotebook.Cells.FirstOrDefault(c => string.Equals(c.Id, ActiveCellId, StringComparison.Ordinal));
 
+    public CellDependencyNode? GetCellDependencyNode(string cellId)
+        => _dependencyGraph.Nodes.FirstOrDefault(n => string.Equals(n.CellId, cellId, StringComparison.Ordinal));
+
+    public void SetExecutionMode(NotebookExecutionMode mode)
+    {
+        ActiveNotebook.ExecutionMode = mode;
+        ActiveNotebook.ModifiedUtc = DateTimeOffset.UtcNow;
+        StatusMessage = mode == NotebookExecutionMode.ReactiveDag
+            ? "Execution mode: Reactive DAG (topological cascade enabled)."
+            : "Execution mode: Classic Linear (single-cell & top-to-bottom).";
+        StatusIsError = false;
+        RefreshDependencyGraph();
+        Notify();
+    }
+
+    public void ToggleExecutionMode()
+        => SetExecutionMode(ActiveNotebook.ExecutionMode == NotebookExecutionMode.ReactiveDag
+            ? NotebookExecutionMode.Linear
+            : NotebookExecutionMode.ReactiveDag);
+
     public void SelectNotebook(string notebookId)
     {
         var found = _openNotebooks.FirstOrDefault(n => string.Equals(n.Id, notebookId, StringComparison.Ordinal));
         if (found is null) return;
         ActiveNotebook = found;
         ActiveCellId = found.Cells.FirstOrDefault()?.Id;
+        RefreshDependencyGraph();
         Notify();
     }
 
@@ -68,6 +95,7 @@ public sealed class NotebookWorkspaceService : IDisposable
         ActiveCellId = null;
         StatusMessage = $"Created '{doc.Title}'.";
         StatusIsError = false;
+        RefreshDependencyGraph();
         Notify();
     }
 
@@ -79,6 +107,7 @@ public sealed class NotebookWorkspaceService : IDisposable
         ActiveCellId = doc.Cells.FirstOrDefault()?.Id;
         StatusMessage = $"Loaded starter '{doc.Title}'.";
         StatusIsError = false;
+        RefreshDependencyGraph();
         Notify();
     }
 
@@ -119,6 +148,7 @@ public sealed class NotebookWorkspaceService : IDisposable
         ActiveNotebook.Cells.Insert(insertAt, cell);
         ActiveNotebook.ModifiedUtc = DateTimeOffset.UtcNow;
         ActiveCellId = cell.Id;
+        RefreshDependencyGraph();
         Notify();
         return cell;
     }
@@ -129,6 +159,7 @@ public sealed class NotebookWorkspaceService : IDisposable
         if (cell is null) return;
         cell.Source = source ?? string.Empty;
         ActiveNotebook.ModifiedUtc = DateTimeOffset.UtcNow;
+        RefreshDependencyGraph();
     }
 
     public void ChangeCellKind(string cellId, CellKind kind)
@@ -137,6 +168,7 @@ public sealed class NotebookWorkspaceService : IDisposable
         if (cell is null) return;
         cell.Kind = kind;
         ActiveNotebook.ModifiedUtc = DateTimeOffset.UtcNow;
+        RefreshDependencyGraph();
         Notify();
     }
 
@@ -146,6 +178,7 @@ public sealed class NotebookWorkspaceService : IDisposable
         if (idx <= 0) return false;
         (ActiveNotebook.Cells[idx - 1], ActiveNotebook.Cells[idx]) = (ActiveNotebook.Cells[idx], ActiveNotebook.Cells[idx - 1]);
         ActiveNotebook.ModifiedUtc = DateTimeOffset.UtcNow;
+        RefreshDependencyGraph();
         Notify();
         return true;
     }
@@ -156,6 +189,7 @@ public sealed class NotebookWorkspaceService : IDisposable
         if (idx < 0 || idx >= ActiveNotebook.Cells.Count - 1) return false;
         (ActiveNotebook.Cells[idx + 1], ActiveNotebook.Cells[idx]) = (ActiveNotebook.Cells[idx], ActiveNotebook.Cells[idx + 1]);
         ActiveNotebook.ModifiedUtc = DateTimeOffset.UtcNow;
+        RefreshDependencyGraph();
         Notify();
         return true;
     }
@@ -174,6 +208,7 @@ public sealed class NotebookWorkspaceService : IDisposable
             else
                 ActiveCellId = ActiveNotebook.Cells[Math.Min(idx, ActiveNotebook.Cells.Count - 1)].Id;
         }
+        RefreshDependencyGraph();
         Notify();
     }
 
@@ -215,7 +250,13 @@ public sealed class NotebookWorkspaceService : IDisposable
         StatusIsError = false;
         Notify();
 
-        CellExecutionResult result = await _kernel.ExecuteCellAsync(cell, cancellationToken).ConfigureAwait(true);
+        RefreshDependencyGraph();
+        IReadOnlyList<CellExecutionResult> cascadeResults = ActiveNotebook.ExecutionMode == NotebookExecutionMode.ReactiveDag
+            ? await _kernel.RunCellReactiveAsync(ActiveNotebook, cellId, cancellationToken).ConfigureAwait(true)
+            : [await _kernel.ExecuteCellAsync(cell, cancellationToken).ConfigureAwait(true)];
+
+        CellExecutionResult result = cascadeResults[0];
+        CellExecutionResult? failedInCascade = cascadeResults.FirstOrDefault(static r => !r.Success);
 
         if (advanceToNext)
         {
@@ -230,10 +271,25 @@ public sealed class NotebookWorkspaceService : IDisposable
             }
         }
 
-        StatusMessage = result.Success
-            ? $"Cell [{result.ExecutionOrder}] finished in {result.ElapsedMs:F2} ms."
-            : $"Cell [{result.ExecutionOrder}] failed: {result.ErrorMessage}";
-        StatusIsError = !result.Success;
+        if (failedInCascade is not null)
+        {
+            StatusMessage = $"Cell [{failedInCascade.ExecutionOrder}] failed: {failedInCascade.ErrorMessage}";
+            StatusIsError = true;
+            result = failedInCascade == result ? result : result;
+        }
+        else if (cascadeResults.Count > 1)
+        {
+            StatusMessage = $"Cell [{result.ExecutionOrder}] + {cascadeResults.Count - 1} reactive dependent(s) finished.";
+            StatusIsError = false;
+        }
+        else
+        {
+            StatusMessage = result.Success
+                ? $"Cell [{result.ExecutionOrder}] finished in {result.ElapsedMs:F2} ms."
+                : $"Cell [{result.ExecutionOrder}] failed: {result.ErrorMessage}";
+            StatusIsError = !result.Success;
+        }
+
         Notify();
         return result;
     }
@@ -242,14 +298,36 @@ public sealed class NotebookWorkspaceService : IDisposable
     {
         if (IsExecutingAll) return;
         IsExecutingAll = true;
-        StatusMessage = "Running all cells...";
+        StatusMessage = ActiveNotebook.ExecutionMode == NotebookExecutionMode.ReactiveDag
+            ? "Running all cells in DAG topological order..."
+            : "Running all cells in linear order...";
         StatusIsError = false;
+        RefreshDependencyGraph();
         Notify();
 
         try
         {
-            var snapshot = ActiveNotebook.Cells.ToList();
-            foreach (NotebookCell cell in snapshot)
+            List<NotebookCell> orderedCells;
+            if (ActiveNotebook.ExecutionMode == NotebookExecutionMode.ReactiveDag)
+            {
+                if (_dependencyGraph.HasCycles)
+                {
+                    StatusMessage = "Cannot run in Reactive DAG mode: circular dependency detected across cells.";
+                    StatusIsError = true;
+                    return;
+                }
+                var byId = ActiveNotebook.Cells.ToDictionary(static c => c.Id, StringComparer.Ordinal);
+                orderedCells = _dependencyGraph.TopologicalOrder
+                    .Where(byId.ContainsKey)
+                    .Select(id => byId[id])
+                    .ToList();
+            }
+            else
+            {
+                orderedCells = ActiveNotebook.Cells.ToList();
+            }
+
+            foreach (NotebookCell cell in orderedCells)
             {
                 if (cancellationToken.IsCancellationRequested) break;
                 ActiveCellId = cell.Id;
@@ -266,7 +344,7 @@ public sealed class NotebookWorkspaceService : IDisposable
 
             if (!StatusIsError)
             {
-                StatusMessage = $"Completed {snapshot.Count} cells.";
+                StatusMessage = $"Completed {orderedCells.Count} cells.";
             }
         }
         finally
@@ -275,6 +353,49 @@ public sealed class NotebookWorkspaceService : IDisposable
             Notify();
         }
     }
+
+    public async Task UpdateWidgetValueAsync(string variableName, object? value, CancellationToken cancellationToken = default)
+    {
+        RefreshDependencyGraph();
+        var results = await _kernel.UpdateWidgetValueAsync(ActiveNotebook, variableName, value, cancellationToken).ConfigureAwait(true);
+        if (results.Any(static r => !r.Success))
+        {
+            var err = results.First(static r => !r.Success);
+            StatusMessage = $"Reactive widget '{variableName}' update failed: {err.ErrorMessage}";
+            StatusIsError = true;
+        }
+        else if (results.Count > 0)
+        {
+            StatusMessage = $"Widget '{variableName}' cascaded across {results.Count} cell(s).";
+            StatusIsError = false;
+        }
+        else
+        {
+            StatusMessage = $"Widget '{variableName}' updated in session state.";
+            StatusIsError = false;
+        }
+        Notify();
+    }
+
+    public Task<IReadOnlyList<NotebookCompletionItem>> GetCompletionsAsync(
+        string cellId,
+        string source,
+        int caretOffset,
+        CancellationToken cancellationToken = default)
+        => RoslynLanguageService.GetCompletionsAsync(ActiveNotebook, cellId, source, caretOffset, cancellationToken: cancellationToken);
+
+    public Task<NotebookQuickInfo?> GetQuickInfoAsync(
+        string cellId,
+        string source,
+        int caretOffset,
+        CancellationToken cancellationToken = default)
+        => RoslynLanguageService.GetQuickInfoAsync(ActiveNotebook, cellId, source, caretOffset, cancellationToken: cancellationToken);
+
+    public Task<IReadOnlyList<CellDiagnostic>> GetLiveDiagnosticsAsync(
+        string cellId,
+        string source,
+        CancellationToken cancellationToken = default)
+        => RoslynLanguageService.GetDiagnosticsAsync(ActiveNotebook, cellId, source, cancellationToken: cancellationToken);
 
     public void InterruptExecution()
     {
@@ -309,9 +430,13 @@ public sealed class NotebookWorkspaceService : IDisposable
         ActiveCellId = imported.Cells.FirstOrDefault()?.Id;
         StatusMessage = $"Imported '{imported.Title}' ({imported.Cells.Count} cells).";
         StatusIsError = false;
+        RefreshDependencyGraph();
         Notify();
         return imported;
     }
+
+    private void RefreshDependencyGraph()
+        => _dependencyGraph = CellDependencyAnalyzer.Analyze(ActiveNotebook);
 
     public void SetTheme(string theme)
     {
