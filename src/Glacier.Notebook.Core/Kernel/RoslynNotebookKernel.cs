@@ -437,7 +437,7 @@ public sealed class RoslynNotebookKernel : IDisposable
             return [BuildCycleErrorResult(graph, document)];
         }
 
-        var cellById = document.Cells.ToDictionary(static c => c.Id, StringComparer.Ordinal);
+        var cellById = BuildUniqueCellMap(document.Cells);
         var results = new List<CellExecutionResult>(graph.TopologicalOrder.Count);
         foreach (string cellId in graph.TopologicalOrder)
         {
@@ -450,6 +450,16 @@ public sealed class RoslynNotebookKernel : IDisposable
                 break;
         }
         return results;
+    }
+
+    private static Dictionary<string, NotebookCell> BuildUniqueCellMap(IReadOnlyList<NotebookCell> cells)
+    {
+        var map = new Dictionary<string, NotebookCell>(cells.Count, StringComparer.Ordinal);
+        foreach (var cell in cells)
+        {
+            map.TryAdd(cell.Id, cell);
+        }
+        return map;
     }
 
     /// <summary>
@@ -465,7 +475,7 @@ public sealed class RoslynNotebookKernel : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(document);
 
-        var cellById = document.Cells.ToDictionary(static c => c.Id, StringComparer.Ordinal);
+        var cellById = BuildUniqueCellMap(document.Cells);
         if (!cellById.TryGetValue(cellId, out NotebookCell? origin))
             return Array.Empty<CellExecutionResult>();
 

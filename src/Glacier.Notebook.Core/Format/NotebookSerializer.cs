@@ -217,37 +217,43 @@ public static class NotebookSerializer
         var dto = JsonSerializer.Deserialize(json, NotebookJsonContext.Default.GlnbDocumentDto)
             ?? throw new InvalidDataException("Invalid .glnb notebook payload.");
 
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var cells = new List<NotebookCell>();
+        foreach (var c in dto.Cells ?? new List<GlnbCellDto>())
+        {
+            if (c is null) continue;
+            cells.Add(new NotebookCell
+            {
+                Id = MakeUniqueCellId(c.Id, seenIds),
+                Kind = c.Kind,
+                Source = c.Source ?? string.Empty,
+                ExecutionCount = c.ExecutionCount,
+                Metadata = c.Metadata ?? new Dictionary<string, string>(),
+                LastResult = c.LastResult is null ? null : new CellExecutionResult(
+                    c.LastResult.ExecutionOrder,
+                    c.LastResult.Success,
+                    c.LastResult.StdOut ?? string.Empty,
+                    SanitizeImportedOutputs(c.LastResult.Outputs),
+                    c.LastResult.Diagnostics ?? new List<CellDiagnostic>(),
+                    c.LastResult.ErrorMessage,
+                    c.LastResult.StackTrace,
+                    c.LastResult.ElapsedMs,
+                    c.LastResult.AllocatedBytes,
+                    Array.Empty<VariableSnapshot>())
+            });
+        }
+
         return new NotebookDocument
         {
             Id = string.IsNullOrWhiteSpace(dto.Id) ? Guid.NewGuid().ToString("N")[..12] : dto.Id,
             Title = string.IsNullOrWhiteSpace(dto.Title) ? "Untitled Notebook" : dto.Title,
-            FormatVersion = string.IsNullOrWhiteSpace(dto.FormatVersion) ? "1.0" : dto.FormatVersion,
+            FormatVersion = string.IsNullOrWhiteSpace(dto.FormatVersion) ? "2.0" : dto.FormatVersion,
             ExecutionMode = dto.ExecutionMode,
             CreatedUtc = dto.CreatedUtc,
             ModifiedUtc = dto.ModifiedUtc,
             Metadata = dto.Metadata ?? new Dictionary<string, string>(),
             IsTrusted = false,
-            Cells = (dto.Cells ?? new List<GlnbCellDto>())
-                .Where(static c => c is not null)
-                .Select(static c => new NotebookCell
-                {
-                    Id = string.IsNullOrWhiteSpace(c.Id) ? Guid.NewGuid().ToString("N")[..12] : c.Id,
-                    Kind = c.Kind,
-                    Source = c.Source ?? string.Empty,
-                    ExecutionCount = c.ExecutionCount,
-                    Metadata = c.Metadata ?? new Dictionary<string, string>(),
-                    LastResult = c.LastResult is null ? null : new CellExecutionResult(
-                        c.LastResult.ExecutionOrder,
-                        c.LastResult.Success,
-                        c.LastResult.StdOut ?? string.Empty,
-                        SanitizeImportedOutputs(c.LastResult.Outputs),
-                        c.LastResult.Diagnostics ?? new List<CellDiagnostic>(),
-                        c.LastResult.ErrorMessage,
-                        c.LastResult.StackTrace,
-                        c.LastResult.ElapsedMs,
-                        c.LastResult.AllocatedBytes,
-                        Array.Empty<VariableSnapshot>())
-                }).ToList()
+            Cells = cells
         };
     }
 
@@ -324,6 +330,7 @@ public static class NotebookSerializer
         if (ipynb.Cells is null)
             return doc;
 
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (IpynbCellDto cellDto in ipynb.Cells)
         {
             if (cellDto is null)
@@ -333,7 +340,7 @@ public static class NotebookSerializer
 
             var cell = new NotebookCell
             {
-                Id = string.IsNullOrWhiteSpace(cellDto.Id) ? Guid.NewGuid().ToString("N")[..12] : cellDto.Id,
+                Id = MakeUniqueCellId(cellDto.Id, seenIds),
                 Kind = kind,
                 Source = rawSource,
                 ExecutionCount = cellDto.ExecutionCount
@@ -348,6 +355,22 @@ public static class NotebookSerializer
         }
 
         return doc;
+    }
+
+    private static string MakeUniqueCellId(string? rawId, HashSet<string> seenIds)
+    {
+        string baseId = string.IsNullOrWhiteSpace(rawId) ? Guid.NewGuid().ToString("N")[..12] : rawId.Trim();
+        if (seenIds.Add(baseId))
+            return baseId;
+
+        int suffix = 2;
+        while (true)
+        {
+            string candidate = $"{baseId}_{suffix}";
+            if (seenIds.Add(candidate))
+                return candidate;
+            suffix++;
+        }
     }
 
     /// <summary>

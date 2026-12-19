@@ -145,16 +145,17 @@ public static partial class MarkdownCellRenderer
 
     private static void RenderList(string raw, StringBuilder sb)
     {
-        string[] lines = raw.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string[] lines = raw.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (lines.Length == 0) return;
 
-        bool ordered = char.IsDigit(lines[0].TrimStart()[0]);
+        bool ordered = lines[0].Length > 0 && char.IsDigit(lines[0][0]);
         string tag = ordered ? "ol" : "ul";
         sb.Append('<').Append(tag).Append('>');
 
         foreach (string line in lines)
         {
             string trimmed = line.TrimStart();
+            if (trimmed.Length == 0) continue;
             string itemText;
             if (ordered)
             {

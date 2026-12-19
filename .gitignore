@@ -40,8 +40,16 @@ appsettings*.json
 *.env*
 .env*
 *.vault
+.vault_pass*
 *.secret
+*.secret*
 *.pfx
+*.p12
+*.kdbx
 *.pem
 *.key
+id_rsa*
+id_ed25519*
+credentials*.json
+secrets*.json
 secrets.json
