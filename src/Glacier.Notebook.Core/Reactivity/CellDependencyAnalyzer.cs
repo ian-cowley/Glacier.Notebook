@@ -177,17 +177,63 @@ public static class CellDependencyAnalyzer
         var inCycle = new bool[count];
         if (topoOrder.Count < count)
         {
-            var remaining = new List<string>();
-            for (int i = 0; i < count; i++)
+            // Compute true SCCs so acyclic nodes downstream of a cycle are not falsely flagged InCycle.
+            int nextIndex = 0;
+            var disc = new int[count];
+            var low = new int[count];
+            var onStack = new bool[count];
+            var stack = new Stack<int>();
+            Array.Fill(disc, -1);
+
+            void StrongConnect(int v)
             {
-                if (!visited[i])
+                disc[v] = low[v] = nextIndex++;
+                stack.Push(v);
+                onStack[v] = true;
+
+                foreach (int w in downstreamSets[v])
                 {
-                    inCycle[i] = true;
-                    remaining.Add(document.Cells[i].Id);
+                    if (disc[w] == -1)
+                    {
+                        StrongConnect(w);
+                        low[v] = Math.Min(low[v], low[w]);
+                    }
+                    else if (onStack[w])
+                    {
+                        low[v] = Math.Min(low[v], disc[w]);
+                    }
+                }
+
+                if (low[v] == disc[v])
+                {
+                    var scc = new List<int>();
+                    while (true)
+                    {
+                        int w = stack.Pop();
+                        onStack[w] = false;
+                        scc.Add(w);
+                        if (w == v) break;
+                    }
+
+                    bool isSelfLoop = scc.Count == 1 && downstreamSets[scc[0]].Contains(scc[0]);
+                    if (scc.Count > 1 || isSelfLoop)
+                    {
+                        var group = new List<string>(scc.Count);
+                        foreach (int idx in scc.OrderBy(static x => x))
+                        {
+                            inCycle[idx] = true;
+                            group.Add(document.Cells[idx].Id);
+                        }
+                        cycleGroups.Add(group);
+                    }
                 }
             }
-            if (remaining.Count > 0)
-                cycleGroups.Add(remaining);
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!visited[i] && disc[i] == -1)
+                    StrongConnect(i);
+            }
         }
 
         var nodes = new List<CellDependencyNode>(count);
@@ -221,7 +267,7 @@ public static class CellDependencyAnalyzer
         if (string.IsNullOrWhiteSpace(originCellId))
             return Array.Empty<string>();
 
-        var nodeById = graph.Nodes.ToDictionary(static n => n.CellId, StringComparer.Ordinal);
+        var nodeById = BuildUniqueNodeMap(graph.Nodes);
         if (!nodeById.ContainsKey(originCellId))
             return Array.Empty<string>();
 
@@ -273,7 +319,7 @@ public static class CellDependencyAnalyzer
         if (string.IsNullOrWhiteSpace(variableName))
             return Array.Empty<string>();
 
-        var nodeById = graph.Nodes.ToDictionary(static n => n.CellId, StringComparer.Ordinal);
+        var nodeById = BuildUniqueNodeMap(graph.Nodes);
         var affected = new HashSet<string>(StringComparer.Ordinal);
         var queue = new Queue<string>();
 
@@ -352,7 +398,7 @@ public static class CellDependencyAnalyzer
         var walker = new CSharpSymbolWalker(topLevelDeclared, declarations, mutations, references);
         walker.Visit(root);
 
-        // Remove symbols declared in this cell from external references unless reassigned prior to declaration.
+        // Remove symbols declared in this cell from external references unless reassigned before declaration.
         references.ExceptWith(declarations);
     }
 
@@ -701,5 +747,15 @@ public static class CellDependencyAnalyzer
                 }
             }
         }
+    }
+
+    private static Dictionary<string, CellDependencyNode> BuildUniqueNodeMap(IReadOnlyList<CellDependencyNode> nodes)
+    {
+        var map = new Dictionary<string, CellDependencyNode>(nodes.Count, StringComparer.Ordinal);
+        foreach (var node in nodes)
+        {
+            map.TryAdd(node.CellId, node);
+        }
+        return map;
     }
 }

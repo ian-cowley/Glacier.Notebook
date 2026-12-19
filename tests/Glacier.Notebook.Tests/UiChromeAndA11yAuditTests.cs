@@ -86,6 +86,9 @@ public sealed class UiChromeAndA11yAuditTests
             if (Path.GetExtension(file) is ".js" or ".html")
             {
                 Assert.False(Regex.IsMatch(content, @"\beval\s*\("), $"JS eval() found in {file}");
+                Assert.DoesNotContain("innerHTML", content, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("outerHTML", content, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("document.write", content, StringComparison.OrdinalIgnoreCase);
             }
 
             if (Path.GetFileName(file).Equals("index.html", StringComparison.OrdinalIgnoreCase))
