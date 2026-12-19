@@ -190,6 +190,22 @@
             }
             else
             {
+                @if (!Workspace.ActiveNotebook.IsTrusted)
+                {
+                    <div class="gn-trust-banner" data-testid="notebook-trust-banner" role="region" aria-label="Untrusted notebook warning">
+                        <div class="gn-trust-banner-text">
+                            <strong>Untrusted Imported Notebook:</strong> Pre-saved HTML and SVG outputs are sandboxed, and cell execution is disabled until you review the code.
+                        </div>
+                        <button type="button"
+                                class="gn-btn gn-btn-accent"
+                                data-testid="notebook-trust-btn"
+                                aria-label="Trust imported notebook"
+                                title="Trust this imported notebook to enable cell execution"
+                                @onclick="Workspace.TrustActiveNotebook">
+                            Trust Notebook
+                        </button>
+                    </div>
+                }
                 <div class="gn-cell-list">
                     @for (int i = 0; i < Workspace.ActiveNotebook.Cells.Count; i++)
                     {

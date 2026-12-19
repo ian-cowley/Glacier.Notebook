@@ -180,23 +180,32 @@ public sealed class NotebookWebViewE2ETests
 
             string screenshotDir = ResolveScreenshotDir();
 
-            // 1. Load Starter 02 (Polaris + SQL), click Run All, verify DataFrame/SQL HTML + Variable Inspector
+            // 1. Verify Reactive DAG toggle (Reactive DAG -> Linear -> Reactive DAG)
+            await Assertions.Expect(page.Locator("[data-testid='toolbar-exec-mode']")).ToHaveTextAsync("Reactive DAG");
+            await page.ClickAsync("[data-testid='toolbar-exec-mode']");
+            await Assertions.Expect(page.Locator("[data-testid='toolbar-exec-mode']")).ToHaveTextAsync("Linear");
+            await page.ClickAsync("[data-testid='toolbar-exec-mode']");
+            await Assertions.Expect(page.Locator("[data-testid='toolbar-exec-mode']")).ToHaveTextAsync("Reactive DAG");
+
+            // 2. Load Starter 02 (Polaris + SQL 2.0 CTE/Window), click Run All, verify DataFrame/SQL HTML + Variable Inspector
             await page.ClickAsync("[data-testid='starter-02-polars-sql']");
             await page.ClickAsync("[data-testid='toolbar-run-all']");
             await page.WaitForSelectorAsync("[data-testid='var-item-trades']", new() { Timeout = 30000 });
             await page.WaitForSelectorAsync(".gn-df-table", new() { Timeout = 30000 });
             string tableText = await page.Locator(".gn-df-table").Last.InnerTextAsync();
             Assert.Contains("BTC", tableText);
+            Assert.Contains("rank_order", tableText);
 
             await page.ScreenshotAsync(new PageScreenshotOptions
             {
                 Path = Path.Combine(screenshotDir, "e2e_notebook_polars_sql_dark.png")
             });
 
-            // 2. Load Starter 03 (Glacier.Plot), Run All, verify inline SVG, toggle Light theme & accent swatch
+            // 3. Load Starter 03 (Glacier.Plot 2.0), Run All, verify inline SVG + WebP MIME cell, toggle Light theme & accent swatch
             await page.ClickAsync("[data-testid='starter-03-glacier-plot']");
             await page.ClickAsync("[data-testid='toolbar-run-all']");
             await page.WaitForSelectorAsync(".gn-svg-wrap svg", new() { Timeout = 30000 });
+            await page.WaitForSelectorAsync("img.gn-png-img[src^='data:image/webp;base64']", new() { Timeout = 30000 });
             await page.Locator(".gn-svg-wrap svg").ScrollIntoViewIfNeededAsync();
 
             await page.ClickAsync("[data-testid='toolbar-theme-toggle']");
@@ -208,6 +217,34 @@ public sealed class NotebookWebViewE2ETests
             {
                 Path = Path.Combine(screenshotDir, "e2e_notebook_plot_light.png")
             });
+            await page.ClickAsync("[data-testid='toolbar-theme-toggle']");
+            await Assertions.Expect(page.Locator("[data-testid='notebook-shell']")).ToHaveAttributeAsync("data-theme", "dark");
+
+            // 4. Load Starter 06 (Reactive DAG & Interactive Widgets), Run All, interact with Slider, Dropdown, Toggle, TextInput
+            await page.ClickAsync("[data-testid='starter-06-reactive-widgets']");
+            await page.ClickAsync("[data-testid='toolbar-run-all']");
+            await page.WaitForSelectorAsync("[data-testid='widget-freqHz']", new() { Timeout = 30000 });
+            await page.WaitForSelectorAsync("[data-testid='widget-waveMode']", new() { Timeout = 30000 });
+            await page.WaitForSelectorAsync("[data-testid='widget-showReference']", new() { Timeout = 30000 });
+            await page.WaitForSelectorAsync("[data-testid='widget-chartTitle']", new() { Timeout = 30000 });
+
+            await page.SelectOptionAsync("[data-testid='widget-input-waveMode']", "Sine");
+            await page.WaitForTimeoutAsync(200);
+            await page.FillAsync("[data-testid='widget-input-chartTitle']", "E2E Reactive Sweep");
+            await page.Locator("[data-testid='widget-input-chartTitle']").DispatchEventAsync("change");
+            await page.WaitForTimeoutAsync(250);
+            await Assertions.Expect(page.Locator("[data-testid='notebook-canvas']")).ToContainTextAsync("E2E Reactive Sweep");
+
+            // 5. Roslyn live diagnostics & IntelliSense completion menu + Escape dismissal
+            await page.ClickAsync("[data-testid='toolbar-add-csharp']");
+            var lastEditor = page.Locator("textarea.gn-cell-editor").Last;
+            await lastEditor.FillAsync("int brokenDiag = unknownIdentifier;");
+            await page.WaitForSelectorAsync("[data-testid^='cell-live-diagnostics-']", new() { Timeout = 15000 });
+            await lastEditor.FillAsync("Cons");
+            await page.Locator("[data-testid^='cell-intellisense-btn-']").Last.ClickAsync();
+            await page.WaitForSelectorAsync("[data-testid^='cell-completion-menu-']", new() { Timeout = 15000 });
+            await lastEditor.PressAsync("Escape");
+            await Assertions.Expect(page.Locator("[data-testid^='cell-completion-menu-']")).ToHaveCountAsync(0);
 
             // Verify 110% CSS zoom containment without overflow or clipping
             await page.EvaluateAsync("() => window.glacierNotebook.setZoom(110)");
@@ -227,7 +264,7 @@ public sealed class NotebookWebViewE2ETests
             await page.EvaluateAsync("() => window.glacierNotebook.setZoom(100)");
             await page.WaitForTimeoutAsync(100);
 
-            // 3. Open Help Drawer, verify Escape key dismissal, re-open, search Polaris, capture screenshot, insert snippet
+            // 6. Open Help Drawer, verify Escape key dismissal, re-open, search Polaris, capture screenshot, insert snippet
             await page.ClickAsync("[data-testid='toolbar-help-btn']");
             await page.WaitForSelectorAsync("[data-testid='help-drawer']");
             await page.Keyboard.PressAsync("Escape");

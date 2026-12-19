@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Glacier.Notebook.Core.Models;
+using Glacier.Notebook.Core.Rendering;
 
 namespace Glacier.Notebook.Core.Format;
 
@@ -225,25 +226,28 @@ public static class NotebookSerializer
             CreatedUtc = dto.CreatedUtc,
             ModifiedUtc = dto.ModifiedUtc,
             Metadata = dto.Metadata ?? new Dictionary<string, string>(),
-            Cells = (dto.Cells ?? new List<GlnbCellDto>()).Select(static c => new NotebookCell
-            {
-                Id = string.IsNullOrWhiteSpace(c.Id) ? Guid.NewGuid().ToString("N")[..12] : c.Id,
-                Kind = c.Kind,
-                Source = c.Source ?? string.Empty,
-                ExecutionCount = c.ExecutionCount,
-                Metadata = c.Metadata ?? new Dictionary<string, string>(),
-                LastResult = c.LastResult is null ? null : new CellExecutionResult(
-                    c.LastResult.ExecutionOrder,
-                    c.LastResult.Success,
-                    c.LastResult.StdOut ?? string.Empty,
-                    c.LastResult.Outputs ?? new List<NotebookOutput>(),
-                    c.LastResult.Diagnostics ?? new List<CellDiagnostic>(),
-                    c.LastResult.ErrorMessage,
-                    c.LastResult.StackTrace,
-                    c.LastResult.ElapsedMs,
-                    c.LastResult.AllocatedBytes,
-                    Array.Empty<VariableSnapshot>())
-            }).ToList()
+            IsTrusted = false,
+            Cells = (dto.Cells ?? new List<GlnbCellDto>())
+                .Where(static c => c is not null)
+                .Select(static c => new NotebookCell
+                {
+                    Id = string.IsNullOrWhiteSpace(c.Id) ? Guid.NewGuid().ToString("N")[..12] : c.Id,
+                    Kind = c.Kind,
+                    Source = c.Source ?? string.Empty,
+                    ExecutionCount = c.ExecutionCount,
+                    Metadata = c.Metadata ?? new Dictionary<string, string>(),
+                    LastResult = c.LastResult is null ? null : new CellExecutionResult(
+                        c.LastResult.ExecutionOrder,
+                        c.LastResult.Success,
+                        c.LastResult.StdOut ?? string.Empty,
+                        SanitizeImportedOutputs(c.LastResult.Outputs),
+                        c.LastResult.Diagnostics ?? new List<CellDiagnostic>(),
+                        c.LastResult.ErrorMessage,
+                        c.LastResult.StackTrace,
+                        c.LastResult.ElapsedMs,
+                        c.LastResult.AllocatedBytes,
+                        Array.Empty<VariableSnapshot>())
+                }).ToList()
         };
     }
 
@@ -313,7 +317,8 @@ public static class NotebookSerializer
         var doc = new NotebookDocument
         {
             Title = title,
-            FormatVersion = $"{ipynb.NbFormat}.{ipynb.NbFormatMinor}"
+            FormatVersion = $"{ipynb.NbFormat}.{ipynb.NbFormatMinor}",
+            IsTrusted = false
         };
 
         if (ipynb.Cells is null)
@@ -321,6 +326,8 @@ public static class NotebookSerializer
 
         foreach (IpynbCellDto cellDto in ipynb.Cells)
         {
+            if (cellDto is null)
+                continue;
             string rawSource = ReadJupyterText(cellDto.Source);
             CellKind kind = DetermineCellKind(cellDto, ref rawSource);
 
@@ -496,6 +503,8 @@ public static class NotebookSerializer
 
         foreach (IpynbOutputDto item in outputs)
         {
+            if (item is null)
+                continue;
             if (string.Equals(item.OutputType, "stream", StringComparison.OrdinalIgnoreCase) && item.Text.HasValue)
             {
                 stdout.AppendLine(ReadJupyterText(item.Text.Value));
@@ -514,31 +523,34 @@ public static class NotebookSerializer
 
                 if (item.Data.TryGetValue(NotebookMimeTypes.GlacierWidgetJson, out var widgetEl))
                 {
-                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.GlacierWidgetJson, ReadJupyterText(widgetEl), plain, JsonData: ReadJupyterText(widgetEl)));
+                    string widgetJson = ReadJupyterText(widgetEl);
+                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.GlacierWidgetJson, widgetJson, plain, JsonData: widgetJson, IsUntrusted: true));
                 }
                 else if (item.Data.TryGetValue("image/svg+xml", out var svgEl))
                 {
-                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImageSvg, ReadJupyterText(svgEl), plain, JsonData: json));
+                    string cleanSvg = NotebookHtmlSanitizer.SanitizeSvg(ReadJupyterText(svgEl));
+                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImageSvg, cleanSvg, plain, JsonData: json, IsUntrusted: true));
                 }
                 else if (item.Data.TryGetValue("image/png", out var pngEl))
                 {
-                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImagePngBase64, ReadJupyterText(pngEl).Trim(), plain, JsonData: json));
+                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImagePngBase64, ReadJupyterText(pngEl).Trim(), plain, JsonData: json, IsUntrusted: true));
                 }
                 else if (item.Data.TryGetValue("image/jpeg", out var jpegEl))
                 {
-                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImageJpegBase64, ReadJupyterText(jpegEl).Trim(), plain, JsonData: json));
+                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImageJpegBase64, ReadJupyterText(jpegEl).Trim(), plain, JsonData: json, IsUntrusted: true));
                 }
                 else if (item.Data.TryGetValue("image/webp", out var webpEl))
                 {
-                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImageWebpBase64, ReadJupyterText(webpEl).Trim(), plain, JsonData: json));
+                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.ImageWebpBase64, ReadJupyterText(webpEl).Trim(), plain, JsonData: json, IsUntrusted: true));
                 }
                 else if (item.Data.TryGetValue("text/html", out var htmlEl))
                 {
-                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.TextHtml, ReadJupyterText(htmlEl), plain, JsonData: json));
+                    string cleanHtml = NotebookHtmlSanitizer.SanitizeHtml(ReadJupyterText(htmlEl));
+                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.TextHtml, cleanHtml, plain, JsonData: json, IsUntrusted: true));
                 }
                 else if (plain is not null)
                 {
-                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.TextPlain, plain, plain, JsonData: json));
+                    mappedOutputs.Add(new NotebookOutput(NotebookMimeTypes.TextPlain, plain, plain, JsonData: json, IsUntrusted: true));
                 }
             }
         }
@@ -554,6 +566,32 @@ public static class NotebookSerializer
             ElapsedMs: 0,
             AllocatedBytes: 0,
             Variables: Array.Empty<VariableSnapshot>());
+    }
+
+    private static IReadOnlyList<NotebookOutput> SanitizeImportedOutputs(List<NotebookOutput>? outputs)
+    {
+        if (outputs is null || outputs.Count == 0)
+        {
+            return Array.Empty<NotebookOutput>();
+        }
+
+        var result = new List<NotebookOutput>(outputs.Count);
+        foreach (NotebookOutput output in outputs)
+        {
+            if (output is null) continue;
+            string content = output.Content ?? string.Empty;
+            if (string.Equals(output.MimeType, NotebookMimeTypes.TextHtml, StringComparison.OrdinalIgnoreCase))
+            {
+                content = NotebookHtmlSanitizer.SanitizeHtml(content);
+            }
+            else if (string.Equals(output.MimeType, NotebookMimeTypes.ImageSvg, StringComparison.OrdinalIgnoreCase))
+            {
+                content = NotebookHtmlSanitizer.SanitizeSvg(content);
+            }
+            result.Add(output with { Content = content, IsUntrusted = true });
+        }
+
+        return result;
     }
 
     private static JsonElement ToSourceLinesElement(string text)

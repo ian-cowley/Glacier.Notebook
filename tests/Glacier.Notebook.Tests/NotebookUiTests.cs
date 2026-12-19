@@ -10,6 +10,7 @@ using Glacier.Notebook.App.Components.Shared;
 using Glacier.Notebook.App.Services;
 using Glacier.Notebook.Core.Models;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -287,6 +288,223 @@ public sealed class NotebookUiTests
         Glacier.Notebook.App.Program.DisposeServicesOnceCore(disposableSpy, ref flag);
         Assert.Equal(1, disposableSpy.DisposedCount);
         Glacier.Notebook.App.Program.WriteCrashLogSafe(Path.GetTempPath(), "glacier_nb_test.log", "test entry");
+
+        workspace.Dispose();
+    }
+
+    [Fact]
+    public async Task NotebookMain_ReactiveDagToggle_Pills_StaleFlag_And_DownstreamCascade_Work()
+    {
+        var (ctx, workspace) = CreateTestContext();
+        using var bunit = ctx;
+        var cut = bunit.RenderComponent<NotebookMain>();
+
+        workspace.CreateEmptyNotebook("DAG Test");
+        var producer = workspace.AddCell(CellKind.CSharp, "int factor = 2;");
+        var mid = workspace.AddCell(CellKind.CSharp, "int doubled = factor * 5;\nvar df = new DataFrame(new ISeries[] { new Int32Series(\"v\", [doubled]) });");
+        var sql = workspace.AddCell(CellKind.Sql, "SELECT v FROM df;");
+
+        var modeBtn = cut.Find("[data-testid='toolbar-exec-mode']");
+        Assert.Equal("Reactive DAG", modeBtn.TextContent.Trim());
+        Assert.False(string.IsNullOrWhiteSpace(modeBtn.GetAttribute("aria-label")));
+
+        // Verify dependency edge pills
+        Assert.Contains("Out", cut.Find($"[data-testid='cell-dag-pill-{producer.Id}']").TextContent);
+        Assert.Contains("In", cut.Find($"[data-testid='cell-dag-pill-{sql.Id}']").TextContent);
+
+        // Run producer in Reactive DAG mode -> cascades through mid and sql
+        await cut.InvokeAsync(() => cut.Find($"[data-testid='cell-run-btn-{producer.Id}']").ClickAsync(new MouseEventArgs()));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.NotNull(sql.LastResult);
+            Assert.True(sql.LastResult!.Success);
+            Assert.Contains("10", cut.Find($"[data-testid='cell-output-{sql.Id}']").InnerHtml);
+        });
+
+        // Update producer and re-run -> downstream automatically updates to 35
+        cut.Find($"[data-testid='cell-editor-{producer.Id}']").Input("int factor = 7;");
+        await cut.InvokeAsync(() => cut.Find($"[data-testid='cell-run-btn-{producer.Id}']").ClickAsync(new MouseEventArgs()));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("35", cut.Find($"[data-testid='cell-output-{sql.Id}']").InnerHtml);
+        });
+
+        // Verify Stale badge rendering when IsStale is set
+        sql.IsStale = true;
+        cut.Render();
+        Assert.Equal("Stale", cut.Find($"[data-testid='cell-stale-pill-{sql.Id}']").TextContent.Trim());
+        sql.IsStale = false;
+
+        // Toggle to Linear mode -> editing and running producer does NOT cascade to sql
+        cut.Find("[data-testid='toolbar-exec-mode']").Click();
+        Assert.Equal(NotebookExecutionMode.Linear, workspace.ExecutionMode);
+        Assert.Equal("Linear", cut.Find("[data-testid='toolbar-exec-mode']").TextContent.Trim());
+
+        cut.Find($"[data-testid='cell-editor-{producer.Id}']").Input("int factor = 99;");
+        await cut.InvokeAsync(() => cut.Find($"[data-testid='cell-run-btn-{producer.Id}']").ClickAsync(new MouseEventArgs()));
+        Assert.Contains("35", cut.Find($"[data-testid='cell-output-{sql.Id}']").InnerHtml);
+
+        // Toggle back to Reactive DAG and verify Cycle pill rendering
+        cut.Find("[data-testid='toolbar-exec-mode']").Click();
+        Assert.Equal(NotebookExecutionMode.ReactiveDag, workspace.ExecutionMode);
+        var cycA = workspace.AddCell(CellKind.CSharp, "int cycX = cycY + 1;");
+        var cycB = workspace.AddCell(CellKind.CSharp, "int cycY = cycX + 1;");
+        cut.Render();
+        Assert.Equal("Cycle", cut.Find($"[data-testid='cell-dag-pill-{cycA.Id}']").TextContent.Trim());
+        Assert.Equal("Cycle", cut.Find($"[data-testid='cell-dag-pill-{cycB.Id}']").TextContent.Trim());
+
+        workspace.Dispose();
+    }
+
+    [Fact]
+    public async Task NotebookMain_InteractiveWidgets_SliderDropdownToggleTextInput_CascadeUiAndSql()
+    {
+        var (ctx, workspace) = CreateTestContext();
+        using var bunit = ctx;
+        var cut = bunit.RenderComponent<NotebookMain>();
+
+        cut.Find("[data-testid='starter-06-reactive-widgets']").Click();
+        await cut.InvokeAsync(() => cut.Find("[data-testid='toolbar-run-all']").ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.False(workspace.IsExecutingAll);
+            Assert.NotNull(cut.Find("[data-testid='widget-freqHz']"));
+            Assert.NotNull(cut.Find("[data-testid='widget-waveMode']"));
+            Assert.NotNull(cut.Find("[data-testid='widget-showReference']"));
+            Assert.NotNull(cut.Find("[data-testid='widget-chartTitle']"));
+        });
+
+        // Verify widget ARIA labels & switch role
+        Assert.Equal("switch", cut.Find("[data-testid='widget-input-showReference']").GetAttribute("role"));
+        Assert.False(string.IsNullOrWhiteSpace(cut.Find("[data-testid='widget-input-freqHz']").GetAttribute("aria-label")));
+        Assert.False(string.IsNullOrWhiteSpace(cut.Find("[data-testid='widget-input-waveMode']").GetAttribute("aria-label")));
+        Assert.False(string.IsNullOrWhiteSpace(cut.Find("[data-testid='widget-input-chartTitle']").GetAttribute("aria-label")));
+
+        // Exercise Slider, Dropdown, Toggle, and TextInput two-way reactive cascades
+        await cut.InvokeAsync(() => cut.Find("[data-testid='widget-input-freqHz']").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "8" }));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal("8", cut.Find("[data-testid='widget-value-freqHz']").TextContent.Trim());
+            Assert.Contains("8 Hz", cut.Markup);
+        });
+
+        await cut.InvokeAsync(() => cut.Find("[data-testid='widget-input-waveMode']").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "Sine" }));
+        cut.WaitForAssertion(() => Assert.Contains("8 Hz · Sine", cut.Markup));
+
+        await cut.InvokeAsync(() => cut.Find("[data-testid='widget-input-showReference']").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = false }));
+        cut.WaitForAssertion(() => Assert.Equal("Disabled", cut.Find("[data-testid='widget-value-showReference']").TextContent.Trim()));
+
+        await cut.InvokeAsync(() => cut.Find("[data-testid='widget-input-chartTitle']").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "Harmonic Sweep" }));
+        cut.WaitForAssertion(() => Assert.Contains("Harmonic Sweep", cut.Markup));
+
+        workspace.Dispose();
+    }
+
+    [Fact]
+    public async Task NotebookMain_RoslynIntelliSense_QuickInfo_LiveDiagnostics_And_Escape_Work()
+    {
+        var (ctx, workspace) = CreateTestContext();
+        using var bunit = ctx;
+        var cut = bunit.RenderComponent<NotebookMain>();
+
+        workspace.CreateEmptyNotebook("IntelliSense Test");
+        var seedCell = workspace.AddCell(CellKind.CSharp, "int alphaThreshold = 42;");
+        await cut.InvokeAsync(() => cut.Find($"[data-testid='cell-run-btn-{seedCell.Id}']").ClickAsync(new MouseEventArgs()));
+
+        var editCell = workspace.AddCell(CellKind.CSharp, "alpha");
+        var editor = cut.Find($"[data-testid='cell-editor-{editCell.Id}']");
+
+        // Trigger completions via toolbar button -> verify listbox ARIA + items + Escape dismissal
+        await cut.InvokeAsync(() => cut.Find($"[data-testid='cell-intellisense-btn-{editCell.Id}']").ClickAsync(new MouseEventArgs()));
+        cut.WaitForAssertion(() =>
+        {
+            var menu = cut.Find($"[data-testid='cell-completion-menu-{editCell.Id}']");
+            Assert.Equal("listbox", menu.GetAttribute("role"));
+            Assert.False(string.IsNullOrWhiteSpace(menu.GetAttribute("aria-label")));
+            Assert.Contains("alphaThreshold", menu.TextContent);
+        });
+
+        await cut.InvokeAsync(() => editor.KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" }));
+        await cut.InvokeAsync(() => editor.KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
+        Assert.Empty(cut.FindAll($"[data-testid='cell-completion-menu-{editCell.Id}']"));
+
+        // Re-open and click completion item
+        await cut.InvokeAsync(() => editor.KeyDownAsync(new KeyboardEventArgs { CtrlKey = true, Code = "Space", Key = " " }));
+        var firstItem = cut.Find($"[data-testid='completion-item-{editCell.Id}-0']");
+        await cut.InvokeAsync(() => firstItem.ClickAsync(new MouseEventArgs()));
+        Assert.Empty(cut.FindAll($"[data-testid='cell-completion-menu-{editCell.Id}']"));
+        Assert.NotEmpty(editCell.Source);
+
+        // Trigger QuickInfo (Ctrl+I) and dismiss with Escape
+        editor.Input("alphaThreshold + 1");
+        await cut.InvokeAsync(() => editor.KeyDownAsync(new KeyboardEventArgs { CtrlKey = true, Key = "i" }));
+        cut.WaitForAssertion(() =>
+        {
+            var quickInfo = cut.Find($"[data-testid='cell-quickinfo-{editCell.Id}']");
+            Assert.Equal("status", quickInfo.GetAttribute("role"));
+            Assert.Contains("alphaThreshold", quickInfo.TextContent);
+        });
+        await cut.InvokeAsync(() => editor.KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
+        Assert.Empty(cut.FindAll($"[data-testid='cell-quickinfo-{editCell.Id}']"));
+
+        // Live inline diagnostics for C# error and clearing when fixed
+        await cut.InvokeAsync(() => editor.InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "int broken = missingIdent;" }));
+        cut.WaitForAssertion(() =>
+        {
+            var diagBar = cut.Find($"[data-testid='cell-live-diagnostics-{editCell.Id}']");
+            Assert.Contains("CS0103", diagBar.TextContent);
+        });
+        await cut.InvokeAsync(() => editor.InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "int fixedVar = 1;" }));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll($"[data-testid='cell-live-diagnostics-{editCell.Id}']")));
+
+        // Live inline diagnostics for SQL 2.0 syntax error
+        var sqlCell = workspace.AddCell(CellKind.Sql, string.Empty);
+        await cut.InvokeAsync(() => cut.Find($"[data-testid='cell-editor-{sqlCell.Id}']").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "SELECT FROM trades;" }));
+        cut.WaitForAssertion(() =>
+        {
+            var sqlDiag = cut.Find($"[data-testid='cell-live-diagnostics-{sqlCell.Id}']");
+            Assert.Contains("SQL0001", sqlDiag.TextContent);
+        });
+
+        workspace.Dispose();
+    }
+
+    [Fact]
+    public async Task NotebookMain_Sql20CteWindow_And_SvgPlot20WebpJpegMimeCells_Render()
+    {
+        var (ctx, workspace) = CreateTestContext();
+        using var bunit = ctx;
+        var cut = bunit.RenderComponent<NotebookMain>();
+
+        // 1. SQL 2.0 CTE + Window function rendering
+        cut.Find("[data-testid='starter-02-polars-sql']").Click();
+        await cut.InvokeAsync(() => cut.Find("[data-testid='toolbar-run-all']").ClickAsync(new MouseEventArgs()));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.False(workspace.IsExecutingAll);
+            var sqlCell = workspace.ActiveNotebook.Cells.First(c => c.Kind == CellKind.Sql);
+            string html = cut.Find($"[data-testid='cell-output-{sqlCell.Id}']").InnerHtml;
+            Assert.Contains("rank_order", html);
+            Assert.Contains("BTC", html);
+        });
+
+        // 2. Plot 2.0 SVG + WebP + JPEG MIME cell rendering
+        cut.Find("[data-testid='starter-03-glacier-plot']").Click();
+        var jpegCell = workspace.AddCell(
+            CellKind.CSharp,
+            "var jFig = new Figure { Title = \"JPEG Plot\", Theme = PlotTheme.Dark }; jFig.PlotLine(new float[] { 0f, 1f }, new float[] { 1f, 2f }); Display(RichOutputFormatter.FormatFigure(jFig, PlotOutputFormat.Jpeg, width: 320, height: 180), \"JPEG Frame\");",
+            afterCellId: workspace.ActiveNotebook.Cells[^1].Id);
+        await cut.InvokeAsync(() => cut.Find("[data-testid='toolbar-run-all']").ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.False(workspace.IsExecutingAll);
+            Assert.False(workspace.StatusIsError, workspace.StatusMessage);
+            Assert.NotNull(cut.Find(".gn-svg-wrap svg"));
+            Assert.NotNull(cut.Find("img.gn-png-img[src^='data:image/webp;base64']"));
+            Assert.NotNull(cut.Find($"[data-testid='cell-output-{jpegCell.Id}'] img.gn-png-img[src^='data:image/jpeg;base64']"));
+        });
 
         workspace.Dispose();
     }

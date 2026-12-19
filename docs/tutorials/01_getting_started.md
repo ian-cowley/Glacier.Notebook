@@ -35,3 +35,7 @@ The window opens with the **01. Quickstart: C# Cells & Variables** starter noteb
 
 1. Click **Export .glnb** to save native Glacier Notebook `2.0` JSON.
 2. Click **Export .ipynb** to save a Jupyter nbformat `4.5` file for external sharing.
+
+## Next Steps
+
+- Continue to [Tutorial: Glacier Notebook 2.0 Deep Dive](02_v2_deep_dive.md) for Reactive DAG cascades, Roslyn IntelliSense, interactive widgets, SQL 2.0 CTEs/windows, and Plot 2.0 SVG/WebP cells.

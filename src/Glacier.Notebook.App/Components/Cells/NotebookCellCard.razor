@@ -2,6 +2,7 @@
 @using System.Text.Json
 @using Glacier.Notebook.Core.Language
 @using Glacier.Notebook.Core.Models
+@using Glacier.Notebook.Core.Rendering
 @using Glacier.Notebook.Core.Widgets
 @inject IJSRuntime JS
 @namespace Glacier.Notebook.App.Components.Cells
@@ -355,12 +356,26 @@
                                 {
                                     <div class="gn-output-title">@output.Title</div>
                                 }
-                                <div class="gn-svg-wrap">@((MarkupString)output.Content)</div>
+                                @if (output.IsUntrusted)
+                                {
+                                    <img class="gn-png-img gn-svg-untrusted" data-testid="untrusted-svg-img" src="data:image/svg+xml;base64,@NotebookHtmlSanitizer.ToSanitizedSvgBase64(output.Content)" alt="@(output.Title ?? "Imported SVG image")" />
+                                }
+                                else
+                                {
+                                    <div class="gn-svg-wrap">@((MarkupString)NotebookHtmlSanitizer.SanitizeSvg(output.Content))</div>
+                                }
                             </div>
                         }
                         else if (output.MimeType == NotebookMimeTypes.TextHtml)
                         {
-                            <div class="gn-html-wrap">@((MarkupString)output.Content)</div>
+                            @if (output.IsUntrusted)
+                            {
+                                <iframe class="gn-untrusted-html-frame" data-testid="untrusted-html-sandbox" sandbox="" referrerpolicy="no-referrer" title="@(output.Title ?? "Sandboxed imported HTML output")" srcdoc="@NotebookHtmlSanitizer.SanitizeHtml(output.Content)"></iframe>
+                            }
+                            else
+                            {
+                                <div class="gn-html-wrap">@((MarkupString)NotebookHtmlSanitizer.SanitizeHtml(output.Content))</div>
+                            }
                         }
                         else
                         {

@@ -240,8 +240,48 @@ public sealed class NotebookWorkspaceService : IDisposable
         Notify();
     }
 
+    public void TrustActiveNotebook()
+    {
+        ActiveNotebook.IsTrusted = true;
+        foreach (NotebookCell cell in ActiveNotebook.Cells)
+        {
+            if (cell.LastResult is null || cell.LastResult.Outputs.Count == 0)
+                continue;
+
+            bool hasUntrusted = false;
+            for (int i = 0; i < cell.LastResult.Outputs.Count; i++)
+            {
+                if (cell.LastResult.Outputs[i].IsUntrusted)
+                {
+                    hasUntrusted = true;
+                    break;
+                }
+            }
+
+            if (hasUntrusted)
+            {
+                var updated = cell.LastResult.Outputs
+                    .Select(static o => o.IsUntrusted ? o with { IsUntrusted = false } : o)
+                    .ToList();
+                cell.LastResult = cell.LastResult with { Outputs = updated };
+            }
+        }
+
+        StatusMessage = $"Trusted '{ActiveNotebook.Title}'.";
+        StatusIsError = false;
+        Notify();
+    }
+
     public async Task<CellExecutionResult?> RunCellAsync(string cellId, bool advanceToNext = false, CancellationToken cancellationToken = default)
     {
+        if (!ActiveNotebook.IsTrusted)
+        {
+            StatusMessage = "Notebook is untrusted. Review imported cells and click 'Trust Notebook' before running code.";
+            StatusIsError = true;
+            Notify();
+            return null;
+        }
+
         var cell = ActiveNotebook.Cells.FirstOrDefault(c => string.Equals(c.Id, cellId, StringComparison.Ordinal));
         if (cell is null) return null;
 
@@ -296,6 +336,14 @@ public sealed class NotebookWorkspaceService : IDisposable
 
     public async Task RunAllCellsAsync(CancellationToken cancellationToken = default)
     {
+        if (!ActiveNotebook.IsTrusted)
+        {
+            StatusMessage = "Notebook is untrusted. Review imported cells and click 'Trust Notebook' before running code.";
+            StatusIsError = true;
+            Notify();
+            return;
+        }
+
         if (IsExecutingAll) return;
         IsExecutingAll = true;
         StatusMessage = ActiveNotebook.ExecutionMode == NotebookExecutionMode.ReactiveDag
@@ -356,6 +404,14 @@ public sealed class NotebookWorkspaceService : IDisposable
 
     public async Task UpdateWidgetValueAsync(string variableName, object? value, CancellationToken cancellationToken = default)
     {
+        if (!ActiveNotebook.IsTrusted)
+        {
+            StatusMessage = "Notebook is untrusted. Review imported cells and click 'Trust Notebook' before running code.";
+            StatusIsError = true;
+            Notify();
+            return;
+        }
+
         RefreshDependencyGraph();
         var results = await _kernel.UpdateWidgetValueAsync(ActiveNotebook, variableName, value, cancellationToken).ConfigureAwait(true);
         if (results.Any(static r => !r.Success))

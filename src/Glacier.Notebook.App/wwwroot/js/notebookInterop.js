@@ -76,6 +76,7 @@ window.glacierNotebook = (() => {
     function registerGlobalShortcuts(dotNetRef) {
         unregisterGlobalShortcuts();
         shortcutHandler = (e) => {
+            if (!e || e.isTrusted !== true) return;
             if (!dotNetRef) return;
             const mod = e.ctrlKey || e.metaKey;
             const key = e.key || "";

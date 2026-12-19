@@ -87,6 +87,29 @@ public sealed class UiChromeAndA11yAuditTests
             {
                 Assert.False(Regex.IsMatch(content, @"\beval\s*\("), $"JS eval() found in {file}");
             }
+
+            if (Path.GetFileName(file).Equals("index.html", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Contains("Content-Security-Policy", content, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("script-src 'self'", content, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("object-src 'none'", content, StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (Path.GetFileName(file).Equals("notebookInterop.js", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Contains("e.isTrusted", content, StringComparison.Ordinal);
+            }
+
+            if (Path.GetExtension(file) is ".razor")
+            {
+                foreach (string line in content.Split('\n'))
+                {
+                    if (line.Contains("MarkupString", StringComparison.Ordinal))
+                    {
+                        Assert.Contains("NotebookHtmlSanitizer.Sanitize", line, StringComparison.Ordinal);
+                    }
+                }
+            }
         }
     }
 
