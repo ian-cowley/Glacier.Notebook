@@ -62,7 +62,8 @@ public sealed record NotebookOutput(
     string? PlainText = null,
     string? Title = null,
     string? JsonData = null,
-    IReadOnlyDictionary<string, string>? Metadata = null);
+    IReadOnlyDictionary<string, string>? Metadata = null,
+    bool IsUntrusted = false);
 
 /// <summary>
 /// Live snapshot of a variable stored in the notebook session.
@@ -145,4 +146,7 @@ public sealed class NotebookDocument
     public DateTimeOffset ModifiedUtc { get; set; } = DateTimeOffset.UtcNow;
     public List<NotebookCell> Cells { get; set; } = new();
     public Dictionary<string, string> Metadata { get; set; } = new();
+
+    [JsonIgnore]
+    public bool IsTrusted { get; set; } = true;
 }

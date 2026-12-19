@@ -1198,3 +1198,30 @@ textarea:focus-visible {
     color: var(--text-secondary);
     min-width: 48px;
 }
+
+/* Untrusted Imported Notebook Banner & Sandboxed Output */
+.gn-trust-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    border-radius: 8px;
+    border: 1px solid var(--status-warn);
+    background: color-mix(in srgb, var(--status-warn) 14%, var(--bg-elevated));
+    color: var(--text-primary);
+    font-size: 0.82rem;
+}
+
+.gn-trust-banner-text {
+    line-height: 1.4;
+}
+
+.gn-untrusted-html-frame {
+    width: 100%;
+    min-height: 120px;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--bg-elevated);
+}
