@@ -11,18 +11,18 @@
   <ItemGroup Condition="'$(_RootPackagesPropsLoaded)' != 'true'">
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="Glacier.DocTree" Version="1.3.2" />
-    <PackageVersion Include="Glacier.Graphics" Version="2.0.0" />
-    <PackageVersion Include="Glacier.ML" Version="2.0.0" />
-    <PackageVersion Include="Glacier.Onnx" Version="2.0.0" />
+    <PackageVersion Include="Glacier.Graphics" Version="2.0.2" />
+    <PackageVersion Include="Glacier.ML" Version="2.0.1" />
+    <PackageVersion Include="Glacier.Onnx" Version="2.0.1" />
     <PackageVersion Include="Glacier.Plot" Version="2.0.0" />
-    <PackageVersion Include="Glacier.Polaris" Version="1.2.7" />
+    <PackageVersion Include="Glacier.Polaris" Version="1.2.11" />
     <PackageVersion Include="Glacier.Sci" Version="1.0.0" />
     <PackageVersion Include="Glacier.Scrape" Version="2.0.0" />
     <PackageVersion Include="Glacier.Sql" Version="2.0.0" />
-    <PackageVersion Include="Glacier.Vision" Version="2.0.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageVersion Include="Glacier.Vision" Version="2.0.1" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
-    <PackageVersion Include="Microsoft.Playwright" Version="1.66.0" />
+    <PackageVersion Include="Microsoft.Playwright" Version="1.66.1" />
     <PackageVersion Include="Photino.Blazor" Version="4.0.13" />
     <PackageVersion Include="bunit" Version="1.40.0" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
