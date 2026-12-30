@@ -15,7 +15,7 @@
     <PackageVersion Include="Glacier.ML" Version="2.1.0" />
     <PackageVersion Include="Glacier.Onnx" Version="2.1.0" />
     <PackageVersion Include="Glacier.Plot" Version="2.1.0" />
-    <PackageVersion Include="Glacier.Polaris" Version="1.2.11" />
+    <PackageVersion Include="Glacier.Polaris" Version="1.2.12" />
     <PackageVersion Include="Glacier.Sci" Version="1.1.0" />
     <PackageVersion Include="Glacier.Scrape" Version="2.0.0" />
     <PackageVersion Include="Glacier.Sql" Version="2.0.0" />
